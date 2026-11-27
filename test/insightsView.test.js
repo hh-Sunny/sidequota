@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { createPage } from './page-harness.js';
 
 const context = vm.createContext({ window: {} });
 vm.runInContext(fs.readFileSync(new URL('../src/insightsView.js', import.meta.url), 'utf8'), context);
-const compact = context.window.__codexUsageCreateInsights.formatTokens;
+const compact = context.window.__sidequotaCreateInsights.formatTokens;
 
 test('token display uses K M B without changing exact source values', () => {
   assert.equal(typeof compact, 'function');
@@ -19,7 +20,7 @@ test('missing or invalid token totals remain unavailable', () => {
   for (const value of [null, undefined, NaN, Infinity, -1, '1000']) assert.equal(compact(value), '—');
 });
 
-const heatmap = context.window.__codexUsageCreateInsights.heatmapData;
+const heatmap = context.window.__sidequotaCreateInsights.heatmapData;
 
 test('heatmap aligns Monday rows and keeps range padding separate from zero', () => {
   assert.equal(typeof heatmap, 'function');
@@ -57,4 +58,108 @@ test('all-history heatmaps keep a 90-day window and mark dates before observed h
   assert.equal(result.start,'2026-08-08');
   assert.equal(result.cells.find(d=>d.date==='2026-08-08').level,'unknown');
   assert.equal(result.cells.filter(d=>d.value>0).length,2);
+});
+
+// ───────────────────────── rendered view ─────────────────────────
+function snapshot(now, models) {
+  const day = (o) => new Date(now + o * 86400000).toISOString().slice(0, 10);
+  const daily = Array.from({ length: 30 }, (_, i) => ({ date: day(i - 29), totalTokens: 100000 * (1 + (i % 5)) }));
+  const range = (n) => ({ start: daily.at(-n).date, end: daily.at(-1).date, daily: daily.slice(-n), models,
+    totals: { totalTokens: 5000000, inputTokens: 4000000, cachedInputTokens: 2000000, outputTokens: 1000000, unknownModelTokens: 120000, unpricedTokens: 0, estimatedUsd: 12.5 } });
+  return { status: 'ready', scannedAt: now - 5000, timeZone: 'UTC', coverage: { partial: false }, ranges: { day: range(1), week: range(7), month: range(30), all: range(30) }, error: null };
+}
+function view({ locale = 'en', models = [{ name: 'model-a', totalTokens: 3000000 }, { name: 'model-b', totalTokens: 1200000 }] } = {}) {
+  const page = createPage();
+  const win = page.load(['widgetStrings.js', 'insightsView.js']);
+  const container = page.doc.createElement('section');
+  page.doc.body.append(container);
+  const requests = [];
+  const L = win.__sidequotaStrings.create(locale);
+  const v = win.__sidequotaCreateInsights(container, { onRequest: () => requests.push(page.clock.now()), i18n: L });
+  v.update(snapshot(page.clock.now(), models));
+  return { page, win, container, v, requests };
+}
+
+test('periods form a radio group that arrow keys and Home/End move through', () => {
+  const { page, container, v } = view();
+  v.activate();
+  const group = container.querySelector('.iu-periods');
+  assert.equal(group.getAttribute('role'), 'radiogroup');
+  assert.equal(group.getAttribute('aria-label'), 'Period');
+  const radios = group.querySelectorAll('button');
+  assert.deepEqual([...radios].map((b) => b.textContent), ['Today', '7 days', '30 days', 'All']);
+  assert.deepEqual([...radios].map((b) => b.getAttribute('role')), ['radio', 'radio', 'radio', 'radio']);
+  assert.equal(v.period, 'week');
+  assert.equal(radios[1].getAttribute('aria-checked'), 'true');
+  assert.equal(radios[1].tabIndex, 0);
+  page.key(radios[1], 'ArrowRight');
+  assert.equal(v.period, 'month');
+  assert.equal(page.doc._focused, radios[2]);
+  page.key(radios[2], 'End');
+  assert.equal(v.period, 'all');
+  page.key(radios[3], 'ArrowRight');
+  assert.equal(v.period, 'day', 'wraps around');
+  page.key(radios[0], 'Home');
+  assert.equal(v.period, 'day');
+  v.select('week');
+  assert.equal(container.querySelectorAll('.iu-chart i').length, 7);
+  v.select('month');
+  assert.ok(container.querySelectorAll('.iu-cell').length >= 30);
+});
+
+test('the footer carries the snapshot time and an icon refresh button', () => {
+  const { page, container, v, requests } = view();
+  v.activate();
+  const meta = container.querySelector('.iu-footer .iu-meta');
+  assert.match(meta.textContent, /^Local logs · as of .+ · Updates about every 30s$/);
+  assert.match(meta.getAttribute('title'), /not a full account bill/);
+  const refresh = container.querySelector('.iu-footer .iu-refresh');
+  assert.ok(refresh.querySelector('svg'));
+  assert.equal(refresh.getAttribute('aria-label'), 'Refresh');
+  page.click(refresh);
+  assert.equal(requests.length, 1);
+  page.doc.hidden = true;
+  page.click(refresh);
+  assert.equal(requests.length, 1, 'no requests while the page is hidden');
+});
+
+test('switching language relabels the view', () => {
+  const { container, v, win } = view();
+  v.activate();
+  v.setI18n(win.__sidequotaStrings.create('zh-CN'));
+  assert.deepEqual([...container.querySelectorAll('.iu-periods button')].map((b) => b.textContent), ['今天', '近7天', '近30天', '全部']);
+  assert.match(container.querySelector('.iu-meta').textContent, /^本机日志 · 截至/);
+  assert.equal(container.querySelector('.iu-summary span').textContent, 'Token');
+});
+
+test('model names from local logs are shown as text, never as markup', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const { container, v } = view({ models: [{ name: evil, totalTokens: 3000000 }, { name: '<script>alert(1)</script>', totalTokens: 100 }] });
+  v.activate();
+  assert.equal(container.querySelectorAll('img, script').length, 0);
+  assert.equal(container.querySelector('.iu-name').textContent, evil);
+  assert.match(container.querySelector('.iu-unassigned').textContent, /^Unattributed 120K/);
+});
+
+test('statistics text is never smaller than 10px', () => {
+  const { container } = view();
+  const css = container.querySelector('style').textContent;
+  const sizes = [...css.matchAll(/font-size:\s*([\d.]+)px/g)].map((m) => Number(m[1]));
+  assert.ok(sizes.length > 5);
+  for (const size of sizes) assert.ok(size >= 10, `font-size ${size}px`);
+  const widget = fs.readFileSync(new URL('../src/widget.js', import.meta.url), 'utf8');
+  const card = widget.slice(widget.indexOf('/* 详情卡片 */'), widget.indexOf('@media (prefers-contrast'));
+  for (const m of card.matchAll(/font-size:\s*([\d.]+)px/g)) assert.ok(Number(m[1]) >= 10, `card font-size ${m[1]}px`);
+});
+
+test('an inactive view does not poll; an active one asks once its snapshot is due', () => {
+  const { page, v, requests } = view();
+  page.clock.advance(120000);
+  assert.equal(requests.length, 0);
+  v.activate();
+  assert.equal(requests.length, 1, 'the snapshot is older than the 30s cadence');
+  v.deactivate();
+  page.clock.advance(120000);
+  assert.equal(requests.length, 1);
+  v.destroy();
 });
