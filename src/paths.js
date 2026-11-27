@@ -11,7 +11,10 @@ export const BUNDLE_ID = 'io.github.hh-sunny.sidequota.launcher';
 export const ENTRY_SCRIPT = 'sidequota.js';
 export const REPO = 'hh-Sunny/sidequota';
 export const REPO_URL = `https://github.com/${REPO}`;
-export const REGISTRY_LATEST_URL = `https://registry.npmjs.org/${SLUG}/latest`;
+// The public npm registry. The version check and the download both use it, so a mirror or
+// private registry in the user's npm config can never supply a different package.
+export const REGISTRY_URL = 'https://registry.npmjs.org/';
+export const REGISTRY_LATEST_URL = `${REGISTRY_URL}${SLUG}/latest`;
 
 // Page-side names shared with src/widget.js (interface contract, do not rename on one side only).
 export const PAGE_GLOBAL = '__sidequota';

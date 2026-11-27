@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PACKAGE_ROOT, REGISTRY_LATEST_URL, REPO, paths, tildify } from './paths.js';
+import { PACKAGE_ROOT, REGISTRY_LATEST_URL, REGISTRY_URL, REPO, paths, tildify } from './paths.js';
 import { VERSION, PACKAGE_NAME, compareVersions, isValidVersion, minNodeMajor } from './version.js';
 import { copyRuntime, stopAllBackends, spawnBackend, readInstallState } from './install.js';
 import { findApp } from './app.js';
@@ -112,7 +112,8 @@ export async function update(opts = {}, overrides = {}) {
     if (!nodeOk(latest.nodeRange)) { out(`✗ ${t('upd.nodeTooOld', { range: latest.nodeRange })}`); return finish(1, 'refused'); }
     const tmp = fs.mkdtempSync(path.join(deps.tmpDir, 'sidequota-update-'));
     cleanup = () => fs.rmSync(tmp, { recursive: true, force: true });
-    const pack = run('npm', ['pack', `${PACKAGE_NAME}@${latest.version}`, '--pack-destination', tmp, '--silent'], { encoding: 'utf8', timeout: 180000 });
+    // Same registry as the version check above (never a mirror from ~/.npmrc).
+    const pack = run('npm', ['pack', `${PACKAGE_NAME}@${latest.version}`, `--registry=${REGISTRY_URL}`, '--pack-destination', tmp, '--silent'], { encoding: 'utf8', timeout: 180000 });
     const tgz = String(pack.stdout || '').trim().split('\n').pop();
     if (!ok(pack) || !tgz || !fs.existsSync(path.join(tmp, tgz))) { cleanup(); out(`✗ ${t('upd.network')}`); return finish(1, 'network_error'); }
     if (!ok(run('/usr/bin/tar', ['-xzf', path.join(tmp, tgz), '-C', tmp], { encoding: 'utf8' }))) { cleanup(); out(`✗ ${t('upd.badPackage')}`); return finish(1, 'failed'); }
