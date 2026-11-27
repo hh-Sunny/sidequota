@@ -13,6 +13,9 @@ export const HEARTBEAT_MS = 30000;
 export const STATUS_EVERY_MS = 18000;
 export const REOPEN_GRACE_MS = 20000;
 
+// Log suffix naming a program that holds the port without answering as a debugger.
+const holderText = (h) => (h ? ` listener=${h.command || 'unknown'}${h.pid ? ` pid=${h.pid}` : ''}` : '');
+
 const restartButtons = (busy) => [
   { key: 'later', label: t('dlg.later') },
   { key: 'now', label: t('dlg.restartNow') },
@@ -20,11 +23,13 @@ const restartButtons = (busy) => [
 ];
 
 // Returns { app, port, takeover } | CANCELLED | NOT_ATTACHED. Throws with a user-facing message.
-// deps: findApp, isRunning, appDebugPorts, probe, listeners, pickFreePort, persistPort,
+// deps: findApp, isRunning, appDebugPorts, probe, listeners, occupant, pickFreePort, persistPort,
 //       codexBusy, askDialog, notify, waitUntilIdle, quitApp, launchWithPort, openApp, confirm, log
+// occupant(port, app) -> { pid, command } | null: another program (not Codex) holding the port.
 export async function ensureDebugApp(cfg, { withApp = false, attach = false } = {}, deps) {
   const { log } = deps;
   const app = deps.findApp();
+  const codexPorts = (app && deps.appDebugPorts(app.path)) || [];
   const checkLoopback = (port) => {
     const bad = (deps.listeners?.(port) || []).filter((r) => !['127.0.0.1', '[::1]', '::1', 'localhost'].includes(String(r.address).replace(/%.*$/, '')));
     if (bad.length) {
@@ -36,7 +41,7 @@ export async function ensureDebugApp(cfg, { withApp = false, attach = false } = 
   // 1. Codex already runs with a debug port (ours, or an older install's such as 9222):
   //    take over in this session without restarting it.
   if (app) {
-    for (const { port } of deps.appDebugPorts(app.path) || []) {
+    for (const { port } of codexPorts) {
       const pr = await deps.probe(port);
       if (pr.open && pr.codex) {
         checkLoopback(port);
@@ -46,12 +51,16 @@ export async function ensureDebugApp(cfg, { withApp = false, attach = false } = 
     }
   }
 
-  // 2. The configured port: use it only if Codex answers there.
+  // 2. The configured port: use it only if Codex answers there. Another debugger answering, or
+  //    another program holding it without answering (QA-09), means Codex cannot use it: an
+  //    explicit --port is refused, a configured one is replaced and saved.
   let port = cfg.debugPort;
   const pr = await deps.probe(port);
   if (pr.open && pr.codex) { checkLoopback(port); return { app, port, takeover: false }; }
-  if (pr.open) {
-    log(`${MARK.portForeign} port=${port}`);
+  // Codex itself started with this port (e.g. still starting up) is not "another program".
+  const holder = pr.open || codexPorts.some((x) => x.port === port) ? null : await deps.occupant?.(port, app);
+  if (pr.open || holder) {
+    log(`${MARK.portForeign} port=${port}${holderText(holder)}`);
     if (cfg.portFromCli) throw new Error(t('err.portForeign', { port }));
     port = await deps.pickFreePort({ exclude: [cfg.debugPort] });
     deps.persistPort(port);
@@ -98,12 +107,15 @@ export async function ensureDebugApp(cfg, { withApp = false, attach = false } = 
   log(`opening ${app.name} with debug port ${port}`);
   const launched = await deps.launchWithPort(app, port);
   if (!launched.ok) {
-    if (launched.foreign && !cfg.portFromCli) {
-      // Another program took the port between choosing and launching: pick a new one for next time.
-      deps.persistPort(await deps.pickFreePort({ exclude: [port] }));
-      throw new Error(t('err.portTaken', { port }));
-    }
-    throw new Error(t('err.portNotOpen', { port }));
+    if (!launched.foreign) throw new Error(t('err.portNotOpen', { port }));
+    // Another program took the port between choosing and launching: same rules as above, and
+    // a configured port is replaced for next time.
+    log(`${MARK.portForeign} port=${port}${holderText(launched.holder)}`);
+    if (cfg.portFromCli) throw new Error(t('err.portForeign', { port }));
+    const next = await deps.pickFreePort({ exclude: [port] });
+    deps.persistPort(next);
+    log(`${MARK.portSwitched} port=${next}`);
+    throw new Error(t('err.portTaken', { port }));
   }
   checkLoopback(port);
   return { app, port, takeover: false };

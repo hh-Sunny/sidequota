@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { update, detectSource, fetchLatest, maybeCheckForUpdate, readUpdateState } from '../src/update.js';
 import { writeInstallState } from '../src/install.js';
-import { paths, REGISTRY_LATEST_URL } from '../src/paths.js';
+import { paths, REGISTRY_LATEST_URL, REGISTRY_URL } from '../src/paths.js';
 import { VERSION } from '../src/version.js';
 import { MARK } from '../src/log.js';
 import { setLocale } from '../src/i18n.js';
@@ -183,7 +183,12 @@ test('UPD-03 / M8: npm install: the registry package is unpacked and swapped in;
 
   const d = deps({ run, packageRoot: npmRoot, fetchLatest: async () => ({ version: '1.2.0', nodeRange: '>=22' }) });
   assert.equal((await update({}, d.deps)).result, 'updated');
-  assert.deepEqual(packs, [`pack sidequota@1.2.0 --pack-destination ${packs[0].split(' ')[3]} --silent`]);
+  const packArgs = packs[0].split(' ');
+  const dest = packArgs[packArgs.indexOf('--pack-destination') + 1];
+  assert.deepEqual(packs, [`pack sidequota@1.2.0 --registry=${REGISTRY_URL} --pack-destination ${dest} --silent`]);
+  // Downloaded from the registry the version was checked against, not one from the user's npm config.
+  assert.ok(REGISTRY_LATEST_URL.startsWith(REGISTRY_URL));
+  assert.equal(new URL(REGISTRY_URL).origin, 'https://registry.npmjs.org');
   assert.equal(JSON.parse(fs.readFileSync(path.join(rt, 'package.json'), 'utf8')).version, '1.2.0');
   assert.ok(d.out.some((l) => l.includes('npm i -g sidequota@latest')), 'npm global: hint to update the command too');
   assert.deepEqual(fs.readdirSync(d.deps.tmpDir), [], 'download folder removed');

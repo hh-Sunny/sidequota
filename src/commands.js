@@ -16,7 +16,7 @@ import { codexBusy, askDialog, notify } from './busy.js';
 import { readLatestFromSessions } from './sessions.js';
 import { toDisplayWindows } from './normalize.js';
 import { acquireLock, releaseLock, readLock, isAlive, isBackendPid, stopBackend } from './lock.js';
-import { appDebugPorts, listeners, nonLoopbackListeners, pickFreePort, codexDebugSession } from './port.js';
+import { appDebugPorts, listeners, nonLoopbackListeners, pickFreePort, codexDebugSession, portOccupant } from './port.js';
 import { ensureDebugApp, waitUntilIdle, Monitor, runLoop, acquireRunLock, throttle, CANCELLED, NOT_ATTACHED, SessionInsightsTrigger } from './lifecycle.js';
 import { createLogger, MARK } from './log.js';
 import { PACKAGE_ROOT, PAGE_CONFIG, paths, tildify } from './paths.js';
@@ -63,6 +63,10 @@ const openApp = (app) => { if (app) spawnSync('/usr/bin/open', ['-a', app.path])
 function persistPort(port) {
   updateUserConfig({ debugPort: port });
 }
+
+// Another program holding the debug port; Codex's own processes never count (QA-09).
+const codexPids = (app) => (app ? [...(getAppPids(app.path) || []), ...(appDebugPorts(app.path) || []).map((x) => x.pid)] : []);
+const occupant = (port, app) => portOccupant(port, { ownPids: codexPids(app) });
 
 function sessionsDirExists(dir) {
   try { return fs.statSync(dir).isDirectory(); } catch { return false; }
@@ -158,6 +162,7 @@ export async function start(parsed, overrides = {}) {
       appDebugPorts,
       probe: (port) => probeDebugPort(port, cfg.targetFilter),
       listeners: (port) => listeners(port),
+      occupant,
       pickFreePort: sys.pickFreePort,
       persistPort: sys.persistPort,
       codexBusy,
@@ -165,7 +170,10 @@ export async function start(parsed, overrides = {}) {
       notify: sys.notify,
       waitUntilIdle: (app, c) => waitUntilIdle(app, c, { isRunning, codexBusy, log, sleep }),
       quitApp,
-      launchWithPort: (app, port) => launchWithPort(app, port, { probe: (p) => probeDebugPort(p, cfg.targetFilter) }),
+      launchWithPort: (app, port) => launchWithPort(app, port, {
+        probe: (p) => probeDebugPort(p, cfg.targetFilter),
+        occupant: (p) => occupant(p, app),
+      }),
       openApp: sys.openApp,
       confirm: (q) => confirm(q, { yes: parsed.flag('yes') }),
     });

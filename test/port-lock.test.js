@@ -8,7 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import {
   pickFreePort, canBind, parseLsof, isLoopbackAddress, listeners, nonLoopbackListeners, debugPortFromArgs,
-  appDebugPorts, codexDebugSession, PORT_MIN, PORT_MAX,
+  appDebugPorts, codexDebugSession, portOccupant, PORT_MIN, PORT_MAX,
 } from '../src/port.js';
 import { probeDebugPort } from '../src/cdp.js';
 import { acquireLock, releaseLock, readLock, isBackendCommand, isBackendPid, processInfo, stopBackend, findBackendProcesses } from '../src/lock.js';
@@ -49,6 +49,28 @@ test('lsof parsing and loopback checks (M3: non-loopback listeners are refused)'
   for (const a of ['*', '0.0.0.0', '[::]', '10.0.0.1', '127.0.0.2']) assert.equal(isLoopbackAddress(a), false, a);
   assert.deepEqual(listeners(24567, { run: () => ({ status: 1, stdout: '' }) }), [], 'lsof exits 1 when nothing listens');
   assert.equal(listeners(24567, { run: () => ({ error: new Error('missing') }) }), null, 'unknown, not "safe"');
+});
+
+test('QA-09: portOccupant names another program on the port, ignores Codex, and falls back to a bind check', async () => {
+  const rows = (...pids) => () => pids.map((pid) => ({ pid, command: `p${pid}`, address: '127.0.0.1' }));
+  const never = async () => assert.fail('no bind check when lsof answered with listeners');
+  assert.deepEqual(await portOccupant(24567, { list: rows(42), bind: never }), { pid: 42, command: 'p42' });
+  assert.deepEqual(await portOccupant(24567, { ownPids: [7], list: rows(7, 42), bind: never }), { pid: 42, command: 'p42' });
+  assert.equal(await portOccupant(24567, { ownPids: [7], list: rows(7), bind: never }), null, 'held by Codex itself');
+  // Nothing visible to lsof: a failed bind means a process lsof cannot see (another user's).
+  assert.equal(await portOccupant(24567, { list: rows(), bind: async () => true }), null, 'free');
+  assert.deepEqual(await portOccupant(24567, { ownPids: [7], list: rows(), bind: async () => false }), { pid: null, command: null });
+  // lsof unavailable: the bind check decides only while Codex is not running (it could hold the port).
+  assert.deepEqual(await portOccupant(24567, { list: () => null, bind: async () => false }), { pid: null, command: null });
+  assert.equal(await portOccupant(24567, { ownPids: [7], list: () => null, bind: async () => false }), null, 'unknown, not "taken"');
+  // Real: a loopback listener of this process is found; with our PID as Codex's it is not.
+  const server = net.createServer((socket) => socket.destroy());
+  await new Promise((r) => server.listen({ port: 0, host: '127.0.0.1' }, r));
+  const { port } = server.address();
+  assert.equal((await portOccupant(port)).pid, process.pid);
+  assert.equal(await portOccupant(port, { ownPids: [process.pid] }), null);
+  await new Promise((r) => server.close(r));
+  assert.equal(await portOccupant(port), null);
 });
 
 test('Codex debug sessions are read from Codex\'s own command line and verified on the port', async () => {

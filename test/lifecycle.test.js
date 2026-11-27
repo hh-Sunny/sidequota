@@ -14,13 +14,18 @@ import { MARK } from '../src/log.js';
 import { parseArgs } from '../src/cli.js';
 import { start } from '../src/commands.js';
 import { paths } from '../src/paths.js';
-import { setLocale } from '../src/i18n.js';
+import { setLocale, t as t_ } from '../src/i18n.js';
+import { launchWithPort } from '../src/launcher.js';
+import { portOccupant } from '../src/port.js';
+import { probeDebugPort } from '../src/cdp.js';
+import http from 'node:http';
+import net from 'node:net';
 
 setLocale('en');
 const APP = { name: 'Synthetic', path: '/Applications/Synthetic.app' };
 
-function debugDeps({ running = false, appPorts = [], answers = {}, listeners = {}, launch = { ok: true }, app = APP } = {}) {
-  const calls = { logs: [], launched: [], persisted: [], quits: 0, dialogs: 0, opened: 0 };
+function debugDeps({ running = false, appPorts = [], answers = {}, listeners = {}, occupants = {}, occupant, launch = { ok: true }, app = APP } = {}) {
+  const calls = { logs: [], launched: [], persisted: [], quits: 0, dialogs: 0, opened: 0, occupantChecks: [] };
   const deps = {
     log: (m) => calls.logs.push(m),
     findApp: () => app,
@@ -28,6 +33,7 @@ function debugDeps({ running = false, appPorts = [], answers = {}, listeners = {
     appDebugPorts: () => appPorts,
     probe: async (port) => answers[port] || { open: false, codex: false },
     listeners: (port) => listeners[port] || [{ pid: 1, command: 'Synthetic', address: '127.0.0.1' }],
+    occupant: async (port, a) => { calls.occupantChecks.push(port); return occupant ? occupant(port, a) : occupants[port] || null; },
     pickFreePort: async ({ exclude = [] } = {}) => (exclude.includes(25001) ? 25002 : 25001),
     persistPort: (p) => calls.persisted.push(p),
     codexBusy: () => ({ busy: false, reason: '' }),
@@ -67,6 +73,99 @@ test('PORT-02: a port taken between choosing and launching is replaced for next 
   const { deps, calls } = debugDeps({ launch: { ok: false, foreign: true } });
   await assert.rejects(ensureDebugApp(cfg(), { withApp: true }, deps), /24567/);
   assert.deepEqual(calls.persisted, [25001]);
+});
+
+// QA-09: a program that holds the port without answering as a debugger (plain HTTP server,
+// any TCP listener) is treated like another debugger. Real loopback listeners, real probe,
+// real lsof / bind checks; launching is faked.
+const FILTER = { urlPrefix: 'app://-/index.html', excludeUrlIncludes: [] };
+async function listen(server) {
+  await new Promise((r) => server.listen({ port: 0, host: '127.0.0.1' }, r));
+  return server.address().port;
+}
+const closeServer = (server) => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); });
+const occupiers = {
+  'a plain TCP listener': () => net.createServer((socket) => socket.destroy()),
+  'an HTTP server answering 404': () => http.createServer((req, res) => { res.statusCode = 404; res.end('not found'); }),
+};
+const realPortDeps = (opts, ownPids = []) => {
+  const r = debugDeps(opts);
+  r.deps.probe = (p) => probeDebugPort(p, FILTER);
+  r.deps.occupant = (p) => portOccupant(p, { ownPids });
+  return r;
+};
+
+for (const [name, make] of Object.entries(occupiers)) {
+  test(`QA-09: a configured port held by ${name} is replaced and saved before Codex opens`, async (t) => {
+    const server = make();
+    const busy = await listen(server);
+    t.after(() => closeServer(server));
+    assert.equal((await probeDebugPort(busy, FILTER)).open, false, 'the probe alone sees the port as closed');
+    const { deps, calls } = realPortDeps();
+    const r = await ensureDebugApp(cfg({ debugPort: busy }), { withApp: true }, deps);
+    assert.equal(r.port, 25001);
+    assert.deepEqual(calls.persisted, [25001]);
+    assert.deepEqual(calls.launched, [25001], 'Codex never opens on the occupied port');
+    const foreign = calls.logs.find((l) => l.startsWith(`${MARK.portForeign} port=${busy}`));
+    assert.ok(foreign && foreign.includes(`pid=${process.pid}`), `the holder is named: ${foreign}`);
+    assert.ok(calls.logs.some((l) => l === `${MARK.portSwitched} port=25001`));
+  });
+
+  test(`QA-09: an explicit --port held by ${name} is refused with a clear message, nothing is launched or saved`, async (t) => {
+    const server = make();
+    const busy = await listen(server);
+    t.after(() => closeServer(server));
+    const { deps, calls } = realPortDeps();
+    await assert.rejects(ensureDebugApp(cfg({ debugPort: busy, portFromCli: true }), { withApp: true }, deps),
+      (e) => e.message === t_('err.portForeign', { port: busy }));
+    assert.deepEqual(calls.launched, []);
+    assert.deepEqual(calls.persisted, []);
+  });
+
+  test(`QA-09: launchWithPort timing out on a port held by ${name} reports the holder; Codex's own process does not count`, async (t) => {
+    const server = make();
+    const busy = await listen(server);
+    t.after(() => closeServer(server));
+    const opened = [];
+    const launchOpts = (ownPids) => ({
+      probe: (p) => probeDebugPort(p, FILTER), occupant: (p) => portOccupant(p, { ownPids }),
+      timeoutMs: 300, run: (...a) => { opened.push(a); return { status: 0 }; },
+    });
+    const taken = await launchWithPort(APP, busy, launchOpts([]));
+    assert.equal(taken.ok, false);
+    assert.equal(taken.foreign, true);
+    assert.equal(taken.holder.pid, process.pid);
+    assert.deepEqual(await launchWithPort(APP, busy, launchOpts([process.pid])), { ok: false, foreign: false }, 'held by Codex itself: not another program');
+    assert.equal(opened.length, 2, 'open was faked');
+
+    // ensureDebugApp turns it into a clear message instead of "did not open", and saves a new port.
+    const { deps, calls } = debugDeps({ launch: taken });
+    await assert.rejects(ensureDebugApp(cfg({ debugPort: busy }), { withApp: true }, deps), (e) => e.message === t_('err.portTaken', { port: busy }));
+    assert.deepEqual(calls.persisted, [25001]);
+    assert.ok(calls.logs.some((l) => l.startsWith(`${MARK.portForeign} port=${busy} listener=`)));
+    assert.ok(calls.logs.some((l) => l === `${MARK.portSwitched} port=25001`));
+    const cli = debugDeps({ launch: taken });
+    await assert.rejects(ensureDebugApp(cfg({ debugPort: busy, portFromCli: true }), { withApp: true }, cli.deps), (e) => e.message === t_('err.portForeign', { port: busy }));
+    assert.deepEqual(cli.calls.persisted, [], 'an explicit --port is never replaced');
+  });
+}
+
+test('QA-09: a port held by Codex itself is not "another program"; nothing is checked when no program holds it', async (t) => {
+  const server = net.createServer((socket) => socket.destroy());
+  const busy = await listen(server);
+  t.after(() => closeServer(server));
+  const own = realPortDeps({}, [process.pid]);
+  assert.deepEqual(await ensureDebugApp(cfg({ debugPort: busy }), { withApp: true }, own.deps), { app: APP, port: busy, takeover: false });
+  assert.deepEqual(own.calls.persisted, []);
+  // Codex started with this port (still starting up, not answering yet): never checked at all.
+  const starting = debugDeps({ appPorts: [{ pid: 7, port: 24567 }], occupants: { 24567: { pid: 99, command: 'x' } } });
+  assert.equal((await ensureDebugApp(cfg(), { withApp: true }, starting.deps)).port, 24567);
+  assert.deepEqual(starting.calls.occupantChecks, []);
+  // A free port: opened as configured.
+  await closeServer(server);
+  const free = realPortDeps();
+  assert.equal((await ensureDebugApp(cfg({ debugPort: busy }), { withApp: true }, free.deps)).port, busy);
+  assert.deepEqual(free.calls.persisted, []);
 });
 
 test('PORT-08 / PRD 4.4-5: Codex already in debug mode on an old port (9222) is taken over without a restart', async () => {
