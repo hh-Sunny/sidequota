@@ -122,7 +122,7 @@
 | PORT-07 | 端点校验使用动态端口 | 端口不一致的 WebSocket 地址被拒绝（沿用 cdp 夹具，按动态端口参数化） | U | ✅ |
 | PORT-08 | Codex 已在调试模式运行，但状态丢失 | 能发现端口或提示用户，不会再起第二个调试实例 | I | ✅ |
 | PORT-09 | 启动器脚本 | 除非用户指定，否则不写死端口 | U | ✅ |
-| PORT-10 | `help`、`doctor`、README | 不再出现“默认 9222”的说法 | S | ◐ README 待更新（QA-01） |
+| PORT-10 | `help`、`doctor`、README | 不再出现“默认 9222”的说法 | S | ✅ |
 
 ### 3.4 版本号单一来源（VER）
 
@@ -130,7 +130,7 @@
 |---|---|---|---|---|
 | VER-01 | 读取 `package.json` 的版本 | 注入脚本、app-server `clientInfo`、启动器 plist 中的版本都与它相同 | U | ✅ |
 | VER-02 | 静态扫描 `src/`、`bin/` | 没有硬编码的语义化版本号 | S | ✅ |
-| VER-03 | 发布标签 | 标签版本号 = `package.json` 版本 = CHANGELOG 最上面一节的标题 | S | ◐ CHANGELOG 缺 1.0.0（QA-02） |
+| VER-03 | 发布标签 | 标签版本号 = `package.json` 版本 = CHANGELOG 最上面一节的标题 | S | ✅ |
 | VER-04 | `--version` | 输出版本号，退出码为 0 | U | ✅ |
 | VER-05 | 组件守卫 | 版本相同但源码哈希不同时替换旧组件；完全相同时不重复挂载、不闪烁 | U | ✅ |
 | VER-06 | 旧版本生成的启动器 | `doctor`/`update` 能识别出版本过旧并给出提示 | U | ✅ |
@@ -202,7 +202,7 @@
 | CI-03 | 语法与脚本 | 所有 JS 执行 `node --check`；shell 脚本跑 shellcheck | S | ◐ 无 shellcheck |
 | CI-04 | 敏感信息扫描 | 已跟踪文件中不得出现维护者私有关键词清单里的词（清单放在 CI 机密中，不入库），也不得出现指向个人主目录的绝对路径 | S | ✅ |
 | CI-05 | 打包内容 | `npm pack --dry-run` 的文件清单与 `files` 字段一致，不含测试夹具和本地文件 | S | ✅ |
-| CI-06 | 版本一致性 | 执行 VER-02/VER-03；从 CHANGELOG 生成发布说明 | S | ◐ CHANGELOG 缺 1.0.0（QA-02） |
+| CI-06 | 版本一致性 | 执行 VER-02/VER-03；从 CHANGELOG 生成发布说明 | S | ✅ |
 | CI-07 | 环境隔离 | CI 中把 HOME 设为临时目录；测试结束后断言 `~/Applications` 和程序坞偏好没有被修改 | S | ✅ |
 
 ## 4. 人工验收清单（由用户在真实 Codex 上执行）

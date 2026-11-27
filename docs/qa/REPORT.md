@@ -9,15 +9,15 @@
 
 - 自动化：**398 个用例全部通过**（基线 372 个），`npm run check` 全部通过。
 - 代码层面：审计中的 5 个 P1 全部已修，并且都有回归测试；QA 和运营共发现 5 个小缺陷，已全部修复并补测试。没有发现 P0，也没有未关闭的代码层面 P1。
-- 未关闭的 P1 都是文档和发布问题，归运营：AGENTS.md / README 仍是旧产品说明；CHANGELOG 没有 1.0.0 条目，导致打 tag 后发布流程失败；PRIVACY.md、SECURITY.md 不存在。
-- 准入结论：**可以进入私有验收**，即维护者按 §8 的清单在真机上验收。**不满足发布准入**，原因见 §7。
+- 测试时发现的 3 个文档 P1（QA-01 至 QA-03）已在合并运营分支 `ops/v1.0` 后关闭（合并提交 `d3d82fa` 上复核，见 §6）。合并后整套 398 个用例和 `npm run check` 仍全部通过，`check-version.js --tag v1.0.0-rc.1` 通过。
+- 准入结论：**可以进入私有验收**，即维护者按 §8 的清单在真机上验收。**不满足发布准入**，原因见 §7（CI 矩阵未跑、真机清单未执行、QA-09 和两项待决定）。
 
 ## 1. 测试总数和结果
 
 | 项目 | 基线（aada1db） | 本轮结束 |
 |---|---|---|
 | `HOME=$(mktemp -d) node --test "test/*.test.js"` | 372 通过 / 0 失败 | **398 通过 / 0 失败** |
-| `npm run check`（语法、版本、打包内容、敏感词） | 通过 | 通过（打包约 127 KB、34 个文件） |
+| `npm run check`（语法、版本、打包内容、敏感词） | 通过 | 通过（打包约 127 KB、34 个文件；合并运营文档后约 156 KB、37 个文件，上限 200 KB） |
 
 各文件用例数：cdp 42、cli 19、core 22、dock 6、**doctor 5（新）**、insights 45、insightsView 14、install 25、lifecycle 27、migration 18、port-lock 10、**privacy-security 7（新）**、**qa-regressions 6（新）**、safety 35、static 9、update 15、widget 59、widgetLayout 21、widgetStrings 13。
 
@@ -113,7 +113,7 @@
 | PORT-07 | ✅ | qa-regressions：`PORT-07`；cdp：不可信端点 | |
 | PORT-08 | ✅ | lifecycle：`PORT-08`；install：`Codex states after install` | |
 | PORT-09 | ✅ | install：`PORT-09 / REG-04` | |
-| PORT-10 | ◐ | cli：`PORT-10` | README 仍有一处 9222（QA-01） |
+| PORT-10 | ✅ | cli：`PORT-10` | 合并 `ops/v1.0` 后 README 只在“从旧版升级”中提到 9222 |
 
 ### 3.4 版本（VER）
 
@@ -121,7 +121,7 @@
 |---|---|---|---|
 | VER-01 | ✅ | core：`MIG-11 / VER-01`；install（plist 版本）；cli：`widgetSource` | |
 | VER-02 | ✅ | static：`VER-02`；`check-version.js` | |
-| VER-03 | ◐ | static：`VER-03`（逻辑） | 实际 CHANGELOG 没有 1.0.0 条目，检查会失败（QA-02） |
+| VER-03 | ✅ | static：`VER-03`（逻辑）；`check-version.js --tag v1.0.0-rc.1` | 合并 `ops/v1.0` 后通过；预发布标签按设计匹配最终版本 `[1.0.0]` 的条目 |
 | VER-04 | ✅ | cli：`VER-04 / REG-20` | |
 | VER-05 | ✅ | widget：`re-injecting identical code…` | |
 | VER-06 | ✅ | install：`VER-06`；doctor：`VER-06 / M8` | |
@@ -180,17 +180,17 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 | CI-03 | ◐ | `check-syntax.js`（`node --check`、`bash -n`） | 没有 shellcheck |
 | CI-04 | ✅ | static：`CI-04`；`scan-sensitive.js` | |
 | CI-05 | ✅ | static：`CI-05`；`check-pack.js` | |
-| CI-06 | ◐ | `check-version.js --notes` | CHANGELOG 缺 1.0.0（QA-02） |
+| CI-06 | ✅ | `check-version.js --notes` | 合并 `ops/v1.0` 后能输出 1.0.0 发布说明 |
 | CI-07 | ✅ | test.yml 记录测试前后的程序坞和 `~/Applications`；`sandbox.js` | |
 
-**缺口汇总**：真正需要真机验证的是 REG-04、MIG-04、UPD-07、INST-02（§8 已覆盖）。不适用的是 PORT-06、INST-03。工具缺失的是 shellcheck。因文档或 CHANGELOG 状态而部分完成的是 PORT-10、VER-03、CI-06（归运营）。另有待产品决定的 REG-06、REG-13。
+**缺口汇总**：真正需要真机验证的是 REG-04、MIG-04、UPD-07、INST-02（§8 已覆盖）。不适用的是 PORT-06、INST-03。工具缺失的是 shellcheck。因文档或 CHANGELOG 状态而部分完成的 PORT-10、VER-03、CI-06 已在合并 `ops/v1.0` 后完成。另有待产品决定的 REG-06、REG-13。
 
 ## 4. 审计项状态（AUDIT.md）
 
 | 编号 | 状态 | 测试或证据 | 说明 |
 |---|---|---|---|
 | P1-1 | 已修有测试 | lifecycle REG-01 ×2、PORT-02/03 | 端口归属只识别调试器，非调试器占用见 QA-09 |
-| P1-2 | 已修有测试（代码）；文档未就绪 | install REG-02；doctor INST-07；privacy-security（只绑定回环地址） | 已加 `--remote-debugging-address=127.0.0.1`。卸载和后台退出时提示端口仍开；doctor 显示地址和监听进程。SECURITY.md 缺失（QA-03） |
+| P1-2 | 已修有测试（代码和文档） | install REG-02；doctor INST-07；privacy-security（只绑定回环地址） | 已加 `--remote-debugging-address=127.0.0.1`。卸载和后台退出时提示端口仍开；doctor 显示地址和监听进程。SECURITY.md 已写明威胁模型和缓解措施（合并 `ops/v1.0`） |
 | P1-3 | 已修有测试 | core REG-03 ×3 | 另加了 `uncaughtException` / `unhandledRejection` 兜底 |
 | P1-4 | 已修有测试 | install REG-04 ×2 | 启动器每次运行时查找 Node 并检查主版本 |
 | P1-5 | 已修有测试 | insights REG-05 | |
@@ -279,9 +279,9 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 
 | 编号 | 严重度 | 问题 | 复现 | 状态 / 归属 |
 |---|---|---|---|---|
-| QA-01 | P1（发布阻塞） | AGENTS.md 仍是旧产品的安装说明：克隆上游仓库到 `~/chatgpt-usage-visualizer`，最后运行已不存在的 `bin/chatgpt-usage.js relaunch`；CLAUDE.md 又要求 AI 严格照做。README 仍有约 20 处旧名称（如 `node bin/chatgpt-usage.js doctor`）和 1 处 9222 | `grep -n chatgpt-usage AGENTS.md README.md` | 未关，归运营。不影响维护者按 §8 验收，但外部测试者“发给 AI 助手安装”要等它修好 |
-| QA-02 | P1（发布阻塞） | CHANGELOG 没有 1.0.0 条目，仍有 5 个“开发中”条目（M5）。打 tag 后发布流程第一步失败 | `node scripts/check-version.js --tag v1.0.0-rc.1` → 退出码 1 | 未关，归运营 |
-| QA-03 | P1（发布阻塞） | PRIVACY.md、SECURITY.md、README.zh-CN.md 不存在。M7、M12、M13 的文档验收和 P1-2 的豁免条件都依赖它们 | `ls PRIVACY.md SECURITY.md README.zh-CN.md` | 未关，归运营 |
+| QA-01 | P1（发布阻塞） | AGENTS.md 仍是旧产品的安装说明：克隆上游仓库到 `~/chatgpt-usage-visualizer`，最后运行已不存在的 `bin/chatgpt-usage.js relaunch`；CLAUDE.md 又要求 AI 严格照做。README 仍有约 20 处旧名称（如 `node bin/chatgpt-usage.js doctor`）和 1 处 9222 | `grep -n chatgpt-usage AGENTS.md README.md` | **已关**（合并 `ops/v1.0`）。AGENTS.md 改为 `npx -y sidequota@latest` 流程；README 中剩余的旧命令和 9222 只出现在“从旧版升级”的对照表和说明里 |
+| QA-02 | P1（发布阻塞） | CHANGELOG 没有 1.0.0 条目，仍有 5 个“开发中”条目（M5）。打 tag 后发布流程第一步失败 | `node scripts/check-version.js --tag v1.0.0-rc.1` → 退出码 1 | **已关**（合并 `ops/v1.0`）。现在有 `## [1.0.0]` 条目，`--tag v1.0.0-rc.1` 通过，`--notes` 能输出发布说明 |
+| QA-03 | P1（发布阻塞） | PRIVACY.md、SECURITY.md、README.zh-CN.md 不存在。M7、M12、M13 的文档验收和 P1-2 的豁免条件都依赖它们 | `ls PRIVACY.md SECURITY.md README.zh-CN.md` | **已关**（合并 `ops/v1.0`）。三个文件都已存在，中英双语；内容与代码的逐项对照仍建议在私有验收期间评审一次 |
 | QA-04 | P2 | 组件因空间不足隐藏（H 档，或 P 档且无需提示）时 doctor 仍报“组件已显示”，与 PRD 6.1 不符；配置中的无效选择器被跳过但没有上报 | 高度 460 的侧栏：`status()` 只有 mounted=true | **已修** `1ad139b` |
 | QA-05 | P2 | 未知命令（如拼错的 `instal`）打印帮助并以 0 退出，脚本或 AI 会误以为成功 | `node bin/sidequota.js instal; echo $?` → 0 | **已修** `e8cfbf8` |
 | QA-06 | P2（运营发现，已确认） | `widgetSource()` 没有把 `today`、`pace`、`density` 放进注入配置，用户配置 `"today": false` 等不起作用 | 配置 `today:false`，900px 侧栏仍为 L 档 | **已修** `70b6bdb`（只在用户配置时传入；default.json 不变） |
@@ -303,16 +303,16 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 
 | 条款 | 结论 | 依据 |
 |---|---|---|
-| 1. P1 全部修复，或在 CHANGELOG/README 写明豁免理由和缓解措施（P1-2 至少有文档和提示） | **未满足** | 代码：P1-1 至 P1-5 全部已修并有测试；P1-2 的提示已实现（卸载、后台退出、doctor）。文档：SECURITY.md 缺失，README 安全一节仍是旧版（QA-01、QA-03） |
+| 1. P1 全部修复，或在 CHANGELOG/README 写明豁免理由和缓解措施（P1-2 至少有文档和提示） | **满足**（合并 `ops/v1.0` 后） | 代码：P1-1 至 P1-5 全部已修并有测试；P1-2 的提示已实现（卸载、后台退出、doctor）。文档：SECURITY.md 和 README 安全一节已写明调试端口威胁模型和缓解措施 |
 | 2. `npm test`（含新增各组用例）在 CI 矩阵上全部通过，CI-04 通过 | **待 CI** | 本地 Node 26.4 上 398/398 通过，`npm run check` 通过（敏感词扫描加载了 3 个私有词）。本分支未推送，没看到 Node 22/24 的 CI 结果 |
 | 3. 人工验收在两个 macOS 主版本上执行，4.1–4.9 全部通过（如支持 Intel 再加一台） | **未执行** | 按 §8 执行 |
 | 4. 卸载还原在“全新安装”和“从旧版升级”两种状态下各执行一次 | **未执行** | §8 H1、H5 |
-| 补充：PRD 阶段 1 退出条件“没有未关闭的 P0/P1、CI 全绿、3 位外部测试者安装成功” | **未满足** | QA-01 至 QA-03 未关；外部测试要等 AGENTS.md 更新 |
-| 补充：打 tag 的发布流程 | **会失败** | QA-02 |
+| 补充：PRD 阶段 1 退出条件“没有未关闭的 P0/P1、CI 全绿、3 位外部测试者安装成功” | **未满足** | P0/P1 已全部关闭；CI 未跑；外部测试者（“发给 AI 助手安装”）可以在 AGENTS.md 更新后开始，但 npm 包尚未发布，需改用 `npm pack` 生成的 tgz |
+| 补充：打 tag 的发布流程 | **版本检查通过** | `check-version.js --tag v1.0.0-rc.1` 通过；Release 草稿流程本身要等推送 tag 后由 CI 验证 |
 
 **结论：可以进入私有验收，不满足发布准入。**
-- 可以开始的部分：维护者用本分支的检出或 `npm pack` 生成的 tgz，在真机上按 §8 执行。代码层面没有已知的 P0/P1，所有自动化测试和仓库检查都通过。
-- 发布前必须完成：运营合入 AGENTS.md、README（中英）、CHANGELOG 1.0.0、PRIVACY、SECURITY；CI 矩阵通过；§8 在两个 macOS 主版本上通过；QA-09 修复或在文档中说明；QA-11、QA-12 由用户决定。
+- 可以开始的部分：维护者用本分支的检出或 `npm pack` 生成的 tgz，在真机上按 §8 执行。没有已知的 P0/P1，所有自动化测试和仓库检查都通过。
+- 发布前必须完成：CI 矩阵（Node 22 / 24）通过；§8 在两个 macOS 主版本上通过；QA-09 修复或在文档中说明；QA-11、QA-12 由用户决定。
 
 ## 8. 真机手工验收清单
 
