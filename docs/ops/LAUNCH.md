@@ -10,7 +10,8 @@
 - 启动器找不到 Node 或运行文件时的修复提示：`npx -y sidequota@latest install`（写在每个用户本机的启动器脚本里，见 `src/launcher.js`）
 - `sidequota update` 和 `updateCheck`：请求 `https://registry.npmjs.org/sidequota/latest`，下载 `npm pack sidequota@<版本>`（`src/update.js`、`src/paths.js`）
 
-- [ ] 再查一次名字是否可用（返回 404 即可用）：
+- [x] **已占住（2026-11-28）**：`sidequota@0.0.1` 已发布到公共 npm，`latest` 指向它，校验和与本地打包一致。npm 的分阶段发布另外生成了一个 `0.0.0-stage` 版本（同样不含代码，不在任何 dist-tag 上），不影响安装和 `update`。
+- [x] 再查一次名字是否可用（返回 404 即可用）：
 
   ```bash
   npm view sidequota name --registry https://registry.npmjs.org
@@ -28,8 +29,8 @@
 
 ## 1. npm 账号
 
-- [ ] 登录 npmjs.com，开启双重验证，模式选 "Authorization and writes"（`npm profile enable-2fa auth-and-writes`）。
-- [ ] 本机确认登录的是正确账号：`npm whoami`。
+- [x] 登录 npmjs.com，开启双重验证，模式选 "Authorization and writes"（`npm profile enable-2fa auth-and-writes`）。2026-11-28 已开启；npm 现在不允许未开 2FA 的账号发布（报 403）。
+- [x] 本机确认登录的是正确账号：`npm whoami --registry https://registry.npmjs.org/`。
 - [ ] 包发布后，在包的 Settings → Publishing access 选择 "Require two-factor authentication and disallow tokens"。
 - [x] **已定（2026-11-28）：Trusted Publishing 与 provenance 在仓库转公开时再加**（PRD M11"时机"）。在此之前的现状：
   - 现在的 `.github/workflows/release.yml` 只生成 GitHub Release **草稿**（附 npm 包文件和 SHA-256），**不会**执行 `npm publish`；`test/static.test.js` 也断言工作流里没有 `npm publish`。所以目前是维护者手动发布，npm 上不会有 provenance。
