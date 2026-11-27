@@ -1,5 +1,6 @@
-// 把不同来源、不同命名风格（驼峰 / 下划线）的额度数据统一成一种结构
-// 输出：{ primary, secondary, planType }，每个窗口为 { usedPercent, windowMinutes, resetsAt(秒) } 或 null
+// Normalises rate-limit data from different sources and naming styles (camelCase / snake_case).
+// Output: { primary, secondary, planType }; each window is { usedPercent, windowMinutes, resetsAt (s) } or null.
+import { t } from './i18n.js';
 
 const pick = (o, ...keys) => {
   if (!o) return undefined;
@@ -47,13 +48,14 @@ export function mergeSnapshot(prev, next) {
   return { ...prev, ...next };
 }
 
-// 按窗口时长决定显示名称，不依赖 primary/secondary 的顺序
-export function windowLabel(minutes) {
-  if (!minutes) return '额度';
-  if (minutes >= 10000 && minutes <= 10200) return '每周';
-  if (minutes % 1440 === 0) return `${minutes / 1440} 天`;
-  if (minutes % 60 === 0) return `${minutes / 60} 小时`;
-  return `${minutes} 分钟`;
+// Label by window length (not by primary/secondary order). The widget localises labels itself
+// from windowMinutes; this label is a fallback in the backend's language.
+export function windowLabel(minutes, locale) {
+  if (!minutes) return t('window.generic', {}, locale);
+  if (minutes >= 10000 && minutes <= 10200) return t('window.week', {}, locale);
+  if (minutes % 1440 === 0) return t('window.days', { n: minutes / 1440 }, locale);
+  if (minutes % 60 === 0) return t('window.hours', { n: minutes / 60 }, locale);
+  return t('window.minutes', { n: minutes }, locale);
 }
 
 export function toDisplayWindows(snapshot) {

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { opendir, lstat, open } from 'node:fs/promises';
+import { readdir, lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -40,7 +40,7 @@ function coverage() {
     unknownModelTokens: 0, legacyFallback: false, resetCounters: 0, unassignedTokens: 0,
     conflicts: 0, cacheHits: 0, missingDirectory: false, dailyTruncated: false,
     skillTelemetryAvailable: false, mcpVisibilityLimited: true, identityLimited: false,
-    unknownSubdivisionTokens: 0, breakdownTruncated: false,
+    unknownSubdivisionTokens: 0, breakdownTruncated: false, incompleteBefore: null, completeRanges: null,
     limitations: [
       'Local indexed records only; archived, deleted, remote and unread history is excluded.',
       'Usage is best-effort observed response usage; model attribution uses configured turn context.',
@@ -83,11 +83,14 @@ async function discover(config, report) {
     checkActive(config);
     if (stopped) return;
     let listing;
-    try { listing = await opendir(directory); }
+    try { listing = await readdir(directory, { withFileTypes: true }); }
     catch { report.partial = true; report.unreadableFiles = (report.unreadableFiles || 0) + 1; return; }
-    for await (const entry of listing) {
+    // Newest first: Codex stores sessions as YYYY/MM/DD, so descending names reach the most
+    // recent days first and any truncation drops the oldest history (directory order is arbitrary on APFS).
+    listing.sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+    for (const entry of listing) {
       checkActive(config);
-      if (++entries > entryLimit) { report.partial = true; stopped = true; break; }
+      if (++entries > entryLimit) { report.partial = true; report.entryLimitReached = true; stopped = true; break; }
       const full = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
@@ -95,7 +98,6 @@ async function discover(config, report) {
         else { report.partial = true; report.depthLimited = true; }
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
         report.filesFound++;
-        if (files.length >= config.maxFiles) { report.partial = true; report.fileLimitReached = true; stopped = true; break; }
         try {
           const stat = await lstat(full);
           if (stat.isFile() && !stat.isSymbolicLink()) files.push({ full, size: stat.size, mtime: stat.mtimeMs, ino: stat.ino });
@@ -105,8 +107,26 @@ async function discover(config, report) {
     }
   }
   await walk(config.sessionsDir, 0);
-  if (stopped) report.filesFoundIsLowerBound = true;
-  return files.sort((a, b) => b.mtime - a.mtime || a.full.localeCompare(b.full));
+  files.sort((a, b) => b.mtime - a.mtime || a.full.localeCompare(b.full));
+  if (stopped) {
+    report.filesFoundIsLowerBound = true;
+    // Unvisited entries sort before everything seen; treat history older than the oldest seen file as incomplete.
+    if (files.length) markIncomplete(report, files[files.length - 1].mtime);
+  }
+  // The file budget keeps the NEWEST files (P1-5); everything dropped is older than what is kept.
+  if (files.length > config.maxFiles) {
+    report.partial = true;
+    report.fileLimitReached = true;
+    markIncomplete(report, files[config.maxFiles].mtime);
+    files.length = config.maxFiles;
+  }
+  return files;
+}
+
+// Records the newest modification time among files that were not (fully) read. A calendar range
+// starting after that day is complete; earlier ranges may be missing records.
+function markIncomplete(report, mtime) {
+  report.incompleteBefore = report.incompleteBefore === null ? mtime : Math.max(report.incompleteBefore, mtime);
 }
 
 // Only this allowlisted projection survives a chunk. No transcript fields are retained.
@@ -313,6 +333,17 @@ function dateKey(ms, formatter) {
   const parts = Object.fromEntries(formatter.formatToParts(new Date(ms)).map(part => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
+// Local calendar date per event, computed once per 15-minute UTC bucket: every time zone offset
+// is a multiple of 15 minutes, so a bucket never spans a local midnight (P2-7).
+function assignDates(events, formatter) {
+  const memo = new Map();
+  for (const event of events) {
+    const bucket = Math.floor(event.ts / 900000);
+    let date = memo.get(bucket);
+    if (date === undefined) { date = dateKey(event.ts, formatter); memo.set(bucket, date); }
+    event.date = date;
+  }
+}
 function shiftDate(date, offset) { return new Date(Date.parse(`${date}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10); }
 
 function range(events, start, end, config, report, all = false) {
@@ -321,7 +352,7 @@ function range(events, start, end, config, report, all = false) {
   const tools = new Map();
   const daily = new Map();
   for (const event of events) {
-    const date = dateKey(event.ts, config.formatter);
+    const date = event.date;
     if ((start && date < start) || date > end) continue;
     if (event.kind === 'mcp') { totals.mcpCalls++; tools.set(event.name, (tools.get(event.name) || 0) + 1); continue; }
     const { usage, model } = event;
@@ -370,39 +401,47 @@ export async function scanUsage(options = {}) {
     const activeCache = new Map();
     for (const file of files) {
       checkActive(config);
-      const remainingRecords = config.maxRecords - rows.length;
-      if (remainingRecords <= 0) { report.partial = true; report.recordLimitReached = true; break; }
+      if (rows.length >= config.maxRecords) { report.partial = true; report.recordLimitReached = true; markIncomplete(report, file.mtime); break; }
       const length = Math.min(file.size, config.maxFileBytes, Math.max(0, config.maxBytes - allocatedBytes));
-      if (file.size > 0 && length === 0) { report.partial = true; report.byteLimitReached = true; break; }
+      if (file.size > 0 && length === 0) { report.partial = true; report.byteLimitReached = true; markIncomplete(report, file.mtime); break; }
       allocatedBytes += length;
-      if (length < file.size) { report.partial = true; report.byteLimitReached = true; }
+      if (length < file.size) { report.partial = true; report.byteLimitReached = true; markIncomplete(report, file.mtime); }
       const cacheKey = hash(file.full);
-      const signature = `${file.size}:${file.mtime}:${file.ino}:${length}:${remainingRecords}`;
+      // The signature depends on this file only, so growth of the active session file does not
+      // invalidate the cached projections of every other file.
+      const signature = `${file.size}:${file.mtime}:${file.ino}:${length}:${config.maxRecords}`;
       let projection = options._cache?.get(cacheKey);
       if (projection?.signature === signature) report.cacheHits++;
       else {
         try {
-          const read = await readProjection(file, length, { ...config, maxRecords: remainingRecords });
+          const read = await readProjection(file, length, config);
           report.bytesRead += read.bytes;
           projection = { signature, rows: read.rows, quality: read.quality };
-        } catch { report.partial = true; report.unreadableFiles = (report.unreadableFiles || 0) + 1; continue; }
+        } catch { report.partial = true; report.unreadableFiles = (report.unreadableFiles || 0) + 1; markIncomplete(report, file.mtime); continue; }
       }
       activeCache.set(cacheKey, projection);
-      for (const row of projection.rows) rows.push(row);
+      const room = config.maxRecords - rows.length;
+      const take = projection.rows.length > room ? projection.rows.slice(0, room) : projection.rows;
+      for (const row of take) rows.push(row);
+      if (take !== projection.rows) { report.partial = true; report.recordLimitReached = true; markIncomplete(report, file.mtime); }
       mergeQuality(report, projection.quality);
+      if (projection.quality.recordLimitReached) markIncomplete(report, file.mtime);
       report.filesScanned++;
     }
     checkActive(config);
     if (options._cache) { options._cache.clear(); for (const [key, value] of activeCache) options._cache.set(key, value); }
     const events = resolveEvents(rows, report, now);
+    assignDates(events, config.formatter);
     const end = dateKey(now, config.formatter);
-    const first = events.length ? dateKey(events.reduce((minimum, row) => Math.min(minimum, row.ts), Infinity), config.formatter) : null;
+    const first = events.length ? events.reduce((minimum, row) => (row.date < minimum ? row.date : minimum), events[0].date) : null;
     const ranges = {
       day: range(events, end, end, config, report),
       week: range(events, shiftDate(end, -6), end, config, report),
       month: range(events, shiftDate(end, -29), end, config, report),
       all: range(events, first, end, config, report, true)
     };
+    const cut = report.incompleteBefore === null ? null : dateKey(report.incompleteBefore, config.formatter);
+    report.completeRanges = Object.fromEntries(Object.entries(ranges).map(([name, r]) => [name, cut === null || (r.start !== null && cut < r.start)]));
     return { status: 'ready', scannedAt: now, timeZone: config.timeZone, ranges, coverage: report, error: null };
   } catch {
     return shell('error', config?.timeZone || options.timeZone || 'UTC', 'Local usage history could not be read.');

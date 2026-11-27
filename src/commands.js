@@ -1,301 +1,294 @@
-// 命令实现：start、relaunch、安装与卸载启动器、环境检查（通过调试端口把额度组件注入 Codex 左侧栏）
+// Command implementations: start (background process), relaunch, doctor.
+// install / uninstall live in src/install.js, update in src/update.js.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { fileURLToPath } from 'node:url';
-import { flag, opt, log, sleep, buildConfig } from './cli.js';
-import { USER_CONFIG_PATH } from './config.js';
+import { buildConfig, sleep } from './cli.js';
+import { hasAssignedPort, updateUserConfig } from './config.js';
 import { findApp, isRunning, getAppPids } from './app.js';
-import { findCodexBin } from './appServer.js';
+import { findCodexBin, AppServerClient } from './appServer.js';
 import { UsageSync } from './sync.js';
 import { UsageInsights } from './insights.js';
-import { Injector, isPortOpen, listTargets, pickMainTargets } from './cdp.js';
-import { launchWithPort, quitApp, installLauncherApp, uninstallLauncherApp, findInstalledLaunchers, LAUNCHER_LOG, dockInstall, dockRestore, relaunchLater } from './launcher.js';
+import { Injector, isPortOpen, probeDebugPort, evaluateInMainWindows, STATUS_EXPRESSION } from './cdp.js';
+import { launchWithPort, quitApp, findInstalledLaunchers, readLauncherInfo, relaunchLater } from './launcher.js';
 import { codexBusy, askDialog, notify } from './busy.js';
+import { readLatestFromSessions } from './sessions.js';
+import { toDisplayWindows } from './normalize.js';
+import { acquireLock, releaseLock, readLock, isAlive, isBackendPid, stopBackend } from './lock.js';
+import { appDebugPorts, listeners, nonLoopbackListeners, pickFreePort, codexDebugSession } from './port.js';
+import { ensureDebugApp, waitUntilIdle, Monitor, runLoop, acquireRunLock, throttle, CANCELLED, NOT_ATTACHED, SessionInsightsTrigger } from './lifecycle.js';
+import { createLogger, MARK } from './log.js';
+import { PACKAGE_ROOT, PAGE_CONFIG, paths, tildify } from './paths.js';
+import { VERSION, compareVersions } from './version.js';
+import { t, getLocale, normalizeLocale } from './i18n.js';
+import { readInstallState } from './install.js';
+import { maybeCheckForUpdate, readUpdateState } from './update.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const TOOL_PATH = path.join(here, '..', 'bin', 'chatgpt-usage.js');
-export const sidebarConfig = () => buildConfig();
+const WIDGET_FILES = ['widgetStrings.js', 'insightsView.js', 'widget.js'];
+const MANUAL_REFRESH_MIN_MS = 10000;
 
-function widgetSource(cfg) {
-  const injectCfg = { mount: cfg.mount, thresholds: cfg.thresholds, staleAfterSec: cfg.staleAfterSec, style: cfg.style, timeDisplay: cfg.timeDisplay, insightsRefreshMs: Number.isFinite(cfg.insights?.minRefreshMs) ? Math.min(2147483647, Math.max(30000, cfg.insights.minRefreshMs)) : 30000 };
-  const src = fs.readFileSync(path.join(here, 'widget.js'), 'utf8');
-  const insights = fs.readFileSync(path.join(here, 'insightsView.js'), 'utf8');
-  return `window.__codexUsageConfig = ${JSON.stringify(injectCfg)};\n${insights}\n${src}`;
+// Injected script: config prefix + page files that exist (strings, insights view, widget).
+export function widgetSource(cfg, { dir = path.join(PACKAGE_ROOT, 'src') } = {}) {
+  const minRefresh = Number.isFinite(cfg.insights?.minRefreshMs) ? cfg.insights.minRefreshMs : 30000;
+  const locale = cfg.locale === 'auto' || !cfg.locale ? 'auto' : normalizeLocale(cfg.locale) || 'auto';
+  const injectCfg = {
+    mount: cfg.mount, thresholds: cfg.thresholds, staleAfterSec: cfg.staleAfterSec, style: cfg.style,
+    timeDisplay: cfg.timeDisplay, insightsRefreshMs: Math.min(2147483647, Math.max(30000, minRefresh)),
+    locale, version: VERSION,
+  };
+  const parts = WIDGET_FILES.map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8'));
+  return [`window.${PAGE_CONFIG} = ${JSON.stringify(injectCfg)};`, ...parts].join('\n');
 }
 
-async function confirm(q) {
-  if (flag('yes')) return true;
+async function confirm(question, { yes = false } = {}) {
+  if (yes) return true;
+  if (!process.stdin.isTTY) return false;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const a = (await rl.question(`${q} (y/N) `)).trim().toLowerCase();
-  rl.close();
-  return a === 'y' || a === 'yes';
-}
-
-const TITLE = 'Codex 额度组件';
-
-// 等待任务结束：连续两次检测为空闲才算结束；返回 'idle' 或 'quit'（用户自己退出了 Codex）
-async function waitUntilIdle(app, cfg) {
-  const pollMs = (cfg.busy?.pollSec ?? 5) * 1000;
-  let idleCount = 0, lastReason = '';
-  while (true) {
-    await sleep(pollMs);
-    if (!isRunning(app.path)) return 'quit';
-    const b = codexBusy(app, cfg);
-    if (b.busy) {
-      idleCount = 0;
-      if (b.reason !== lastReason) { log(`等待任务结束：${b.reason}`); lastReason = b.reason; }
-    } else if (++idleCount >= 2) return 'idle';
-  }
-}
-
-const CANCELLED = Symbol('cancelled');
-
-// 返回 app（端口已开启时可能为 null）；返回 CANCELLED 表示用户选择暂不重启
-async function ensureDebugApp(cfg, { withApp = false } = {}) {
-  const app = findApp(cfg.appNames);
-  // 调试端口已开启时可以直接使用，不强制要求找到应用
-  if (await isPortOpen(cfg.debugPort)) return app;
-  if (!app) throw new Error(`找不到 Codex 应用（尝试过：${cfg.appNames.join('、')}）。可用 --app "应用名" 指定。`);
-  if (isRunning(app.path)) {
-    const b = codexBusy(app, cfg);
-    if (withApp) {
-      const choice = askDialog({
-        title: TITLE,
-        message: `显示额度组件需要重启 ${app.name}，这会中断正在运行的任务。\n\n${b.busy ? `检测到可能仍有任务（${b.reason}）。` : '暂未检测到任务，但启发式检测不能保证空闲。'}请确认所有任务已结束后再重启。`,
-        buttons: b.busy ? ['稍后手动重启', '立即重启', '任务完成后确认重启'] : ['稍后手动重启', '立即重启'],
-        defaultButton: '稍后手动重启',
-        cancelButton: '稍后手动重启',
-      });
-      log(`用户选择：${choice || '关闭对话框'}`);
-      if (choice === '任务完成后确认重启') {
-        notify(TITLE, `正在等待 ${app.name} 的任务结束，之后将请你确认重启`);
-        const r = await waitUntilIdle(app, cfg);
-        if (r === 'quit') { log(`${app.name} 已被退出，停止等待`); return CANCELLED; }
-        const ready = askDialog({
-          title: TITLE,
-          message: `暂未检测到活动任务。请确认 ${app.name} 中的任务已结束；重启仍会中断新开始的任务。`,
-          buttons: ['稍后手动重启', '立即重启'],
-          defaultButton: '稍后手动重启',
-          cancelButton: '稍后手动重启',
-        });
-        if (ready !== '立即重启') return CANCELLED;
-      } else if (choice !== '立即重启') {
-        spawnSync('/usr/bin/open', ['-a', app.path]);
-        return CANCELLED;
-      }
-    } else {
-      const warn = b.busy ? `检测到它可能正在执行任务（${b.reason}），` : '';
-      const ok = await confirm(`需要重启 ${app.name} 以开启调试端口，${warn}正在运行的任务会被中断。现在重启？`);
-      if (!ok) throw new Error('已取消。也可以先手动退出 Codex 再运行本命令。');
-    }
-    log(`正在退出 ${app.name}…`);
-    if (!(await quitApp(app))) throw new Error(`${app.name} 未能在 20 秒内退出，请手动退出后重试。`);
-  }
-  log(`正在以调试模式启动 ${app.name}…`);
-  if (!(await launchWithPort(app, cfg.debugPort))) {
-    throw new Error(`调试端口 ${cfg.debugPort} 没有打开。这个版本的 Codex 可能禁用了调试端口。`);
-  }
-  return app;
-}
-
-export async function start() {
-  const cfg = sidebarConfig();
-  const withApp = flag('with-app');
-  let locked = acquireLock();
-  if (!locked && withApp) {
-    // 另一个实例可能正在随 Codex 退出，稍等它释放
-    const a = findApp(cfg.appNames);
-    if (a && !isRunning(a.path)) {
-      for (let i = 0; i < 16 && !locked; i++) { await sleep(500); locked = acquireLock(); }
-    }
-  }
-  if (!locked) {
-    // 已有实例在运行（或正在等待任务结束）：只需把 Codex 调到前台
-    const a = findApp(cfg.appNames);
-    if (withApp && a) spawnSync('/usr/bin/open', ['-a', a.path]);
-    log('组件已在运行，无需重复启动。');
-    return;
-  }
-  let app;
   try {
-    app = await ensureDebugApp(cfg, { withApp });
+    const a = (await rl.question(`${question} (y/N) `)).trim().toLowerCase();
+    return a === 'y' || a === 'yes';
+  } finally {
+    rl.close();
+  }
+}
+
+const openApp = (app) => { if (app) spawnSync('/usr/bin/open', ['-a', app.path]); };
+
+function persistPort(port) {
+  updateUserConfig({ debugPort: port });
+}
+
+function sessionsDirExists(dir) {
+  try { return fs.statSync(dir).isDirectory(); } catch { return false; }
+}
+
+// ---------------------------------------------------------------------------------------------
+// start: the background process (launched by the launcher with --with-app)
+// overrides: system-facing steps of the early phase (tests replace them; see REG-23).
+export async function start(parsed, overrides = {}) {
+  const sys = { findApp, openApp, notify, pickFreePort, persistPort, acquireLock, ...overrides };
+  const cfg = buildConfig(parsed);
+  const P = paths();
+  const log = overrides.log || createLogger({ file: parsed.opt('log-file') || null });
+  const withApp = parsed.flag('with-app');
+  const attach = parsed.flag('attach');
+  const install = readInstallState();
+  const locateApp = () => sys.findApp(cfg.appNames, { appPath: parsed.opt('app-path') || (parsed.opt('app') ? null : install?.appPath) });
+  log(`${MARK.started} v${VERSION} pid=${process.pid} locale=${getLocale()}`);
+
+  // Any failure before Codex is open still opens Codex normally and tells the user why the
+  // widget did not start: a Dock click must never do nothing (P2-19).
+  const fallbackOpen = (message) => {
+    if (!withApp || attach) return;
+    try { sys.openApp(locateApp()); } catch {}
+    try { sys.notify(t('dlg.title'), message); } catch {}
+  };
+
+  let lock;
+  try {
+    if (!hasAssignedPort(cfg)) {
+      cfg.debugPort = await sys.pickFreePort();
+      sys.persistPort(cfg.debugPort);
+      log(`${MARK.portSwitched} port=${cfg.debugPort} (first run)`);
+    }
+    lock = await acquireRunLock({
+      withApp,
+      deps: {
+        acquire: () => sys.acquireLock(P.lock),
+        lockCreatedAt: () => readLock(P.lock)?.createdAt ?? null,
+        findApp: locateApp,
+        debugSession: (app) => codexDebugSession(app, cfg.targetFilter),
+        isRunning,
+        stopBackend,
+        sleep,
+      },
+    });
   } catch (e) {
-    releaseLock();
+    fallbackOpen(t('notify.startFailed', { reason: e.message }));
     throw e;
   }
-  if (app === CANCELLED) {
-    releaseLock();
-    log('暂不重启，组件未启动。');
+  if (!lock.acquired) {
+    // Already running (or waiting for tasks): just bring Codex to the front.
+    if (withApp && !attach) sys.openApp(locateApp());
+    log(t('log.alreadyRunning'));
     return;
   }
-  let appPids = app ? getAppPids(app.path) : null;
+
+  let result;
+  try {
+    result = await ensureDebugApp(cfg, { withApp, attach }, {
+      log,
+      findApp: locateApp,
+      isRunning,
+      appDebugPorts,
+      probe: (port) => probeDebugPort(port, cfg.targetFilter),
+      listeners: (port) => listeners(port),
+      pickFreePort: sys.pickFreePort,
+      persistPort: sys.persistPort,
+      codexBusy,
+      askDialog,
+      notify: sys.notify,
+      waitUntilIdle: (app, c) => waitUntilIdle(app, c, { isRunning, codexBusy, log, sleep }),
+      quitApp,
+      launchWithPort: (app, port) => launchWithPort(app, port, { probe: (p) => probeDebugPort(p, cfg.targetFilter) }),
+      openApp: sys.openApp,
+      confirm: (q) => confirm(q, { yes: parsed.flag('yes') }),
+    });
+  } catch (e) {
+    releaseLock(P.lock);
+    fallbackOpen(t('notify.startFailed', { reason: e.message }));
+    throw e;
+  }
+  if (result === CANCELLED || result === NOT_ATTACHED) {
+    releaseLock(P.lock);
+    log(result === CANCELLED ? t('log.notRestarted') : t('log.notAttached'));
+    return;
+  }
+  const { app, port } = result;
   const codexBin = findCodexBin(cfg, app && app.path);
-  if (!codexBin) log('没有找到 codex 可执行文件，将只使用会话记录作为数据源（数据可能不是最新）。');
+  if (!codexBin) log(t('log.noCodexBin'));
+  if (!sessionsDirExists(cfg.sessionsDir)) log(t('log.noSessionsDir', { dir: cfg.sessionsDir }));
 
   let injector;
-  const insights = new UsageInsights({ sessionsDir: cfg.sessionsDir, ...(cfg.insights || {}) });
-  const sync = new UsageSync({
-    cfg,
-    codexBin,
-    log,
-    debug: flag('debug'),
-    isFocused: () => (injector ? injector.anyFocused() : Promise.resolve(true)),
+  const insights = new UsageInsights({
+    sessionsDir: cfg.sessionsDir, ...(cfg.insights || {}),
+    minRefreshMs: Math.max(30000, Number.isFinite(cfg.insights?.minRefreshMs) ? cfg.insights.minRefreshMs : 30000),
   });
+  const sync = new UsageSync({ cfg, codexBin, log, debug: parsed.flag('debug'), isFocused: () => (injector ? injector.anyFocused() : Promise.resolve(true)) });
+  const insightsTrigger = new SessionInsightsTrigger({ refresh: () => insights.refresh().catch(() => {}) });
+  // The page may call the refresh binding in a loop: at most one manual refresh per 10 s (P2-8).
+  const manualRefresh = throttle(() => sync.refresh('manual'), MANUAL_REFRESH_MIN_MS);
   injector = new Injector({
-    port: cfg.debugPort,
+    port,
     filter: cfg.targetFilter,
     widgetSource: widgetSource(cfg),
     getPayload: () => ({ ...sync.payload(), insights: insights.payload() }),
     log,
-    onRefresh: () => { log('手动刷新'); sync.refresh('手动刷新'); },
-    onInsights: () => { insights.refresh().catch(() => {}); },
+    onRefresh: manualRefresh,
+    onInsights: () => { insightsTrigger.requested(); insights.refresh().catch(() => {}); },
   });
   sync.on('change', () => injector.pushAll());
   insights.on('change', () => injector.pushAll());
+  sync.on('sessions', () => insightsTrigger.sessionsChanged());
 
-  await sync.start();
-
-  let waitingLogged = false, anchorWarned = false, ticks = 0, closedChecks = 0, iv = null;
-  let lastLoopAt = Date.now();
-  const shutdown = async (reason) => {
-    clearInterval(iv);
+  let stopLoop = () => {};
+  let shuttingDown = false;
+  const shutdown = async (kind) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    stopLoop();
+    insightsTrigger.stop();
     sync.stop();
     insights.stop();
-    await injector.removeAll();
-    releaseLock();
-    log(reason || '已停止并移除组件。');
-    process.exit(0);
+    await injector.removeAll().catch(() => {});
+    releaseLock(P.lock);
+    if (kind === 'reopened') log(t('log.reopened'));
+    // The debug port stays open until Codex quits; say so honestly (P1-2).
+    if (kind !== 'quit' && app && (appDebugPorts(app.path) || []).length) log(t('log.portStillOpen'));
+    log(`${MARK.stopped} reason=${kind}`);
+    process.exit(kind === 'error' ? 1 : 0);
   };
-  const loop = async () => {
-    // 两次检查间隔远超预期，说明电脑刚从睡眠中唤醒：立即同步一次，并给端口一点恢复时间
-    const gap = Date.now() - lastLoopAt;
-    lastLoopAt = Date.now();
-    if (gap > 30000) {
-      log(`检测到系统唤醒（暂停了约 ${Math.round(gap / 60000)} 分钟），立即同步`);
-      closedChecks = 0;
-      sync.refresh('系统唤醒');
-    }
-    const portOpen = await isPortOpen(cfg.debugPort);
-    // A debugger timeout alone does not prove app exit (sleep or a busy UI can
-    // interrupt it). Confirm the original app process disappeared twice. A new
-    // app without debugging must still release this component's old run lock.
-    if (withApp && !portOpen) {
-      const pids = app ? getAppPids(app.path) : null;
-      const exited = pids && (pids.length === 0 || (appPids?.length && !pids.some(pid => appPids.includes(pid))));
-      if (exited) {
-        if (++closedChecks >= 2) return shutdown(pids.length ? 'Codex 已退出并以普通方式重新打开，组件停止；请从程序坞重新打开以显示组件。' : 'Codex 已退出，组件随之停止。');
-        return;
-      }
-    }
-    closedChecks = 0;
-    if (portOpen) {
-      const pids = app ? getAppPids(app.path) : null;
-      if (pids?.length) appPids = pids;
-      if (waitingLogged) { log('检测到 Codex 已以调试模式运行'); waitingLogged = false; }
-      await injector.scan();
-      ++ticks;
-      // 心跳：每 30 秒推送一次，组件据此判断同步程序是否还在运行
-      if (ticks % 10 === 0) injector.pushAll();
-      if (ticks % 6 === 0) {
-        const st = await injector.status();
-        const lost = st.length > 0 && st.every((s) => s && !s.anchorFound && !s.mounted);
-        if (lost && !anchorWarned) {
-          log(`找不到挂载点，Codex 界面可能已更新。请检查 ${USER_CONFIG_PATH} 中的 mount.anchorSelectors。`);
-          anchorWarned = true;
-        } else if (!lost) anchorWarned = false;
-      }
-    } else if (!waitingLogged) {
-      log('调试连接暂时不可用，保留后台组件并等待连接恢复。');
-      waitingLogged = true;
-    }
-  };
-  await loop();
-  iv = setInterval(loop, withApp ? 3000 : 5000);
-  log(withApp ? '组件已运行，将随 Codex 一起退出。' : '组件已运行，按 Ctrl+C 停止并移除组件。');
-  process.on('SIGINT', () => shutdown());
-  process.on('SIGTERM', () => shutdown());
-}
+  process.on('SIGINT', () => shutdown('signal'));
+  process.on('SIGTERM', () => shutdown('signal'));
+  process.on('uncaughtException', (e) => { log(`${MARK.fatal} ${e?.stack || e}`); shutdown('error'); });
+  process.on('unhandledRejection', (e) => { log(`${MARK.fatal} ${e?.stack || e}`); shutdown('error'); });
 
-const LOCK = path.join(os.homedir(), '.chatgpt-usage-visualizer', 'run.pid');
-function acquireLock() {
-  fs.mkdirSync(path.dirname(LOCK), { recursive: true });
-  try {
-    const pid = Number(fs.readFileSync(LOCK, 'utf8'));
-    if (pid && pid !== process.pid) { process.kill(pid, 0); return false; }
-  } catch {}
-  fs.writeFileSync(LOCK, String(process.pid));
-  return true;
-}
-function releaseLock() {
-  try { if (Number(fs.readFileSync(LOCK, 'utf8')) === process.pid) fs.unlinkSync(LOCK); } catch {}
-}
-
-export async function installSidebar(cfg, app) {
-  const launcher = installLauncherApp({
-    app,
-    name: opt('launcher-name') || cfg.launcherName,
-    nodePath: process.execPath,
-    toolPath: TOOL_PATH,
-    extraArgs: [opt('app') ? ['--app', opt('app')] : [], opt('port') ? ['--port', opt('port')] : []].flat(),
+  await sync.start();
+  const monitor = new Monitor({
+    app, port, withApp,
+    deps: { isPortOpen, getAppPids, injector, sync, log, notify, shutdown },
   });
-  const dest = launcher.path;
-  console.log(`✓ 侧栏组件：已创建启动器"${launcher.name}"：${dest}`);
-
-  if (flag('dock')) {
-    try {
-      const r = dockInstall(app.path, dest, launcher.removed);
-      console.log({
-        replaced: `✓ 程序坞：已把原图标替换为启动器（显示名称仍为"${launcher.name}"）`,
-        added: `✓ 程序坞：已添加启动器"${launcher.name}"`,
-        exists: '✓ 程序坞：启动器已在程序坞中',
-      }[r]);
-    } catch (e) {
-      console.log(`✗ 程序坞修改失败（${e.message}），请手动把启动器拖到程序坞`);
-    }
-  } else {
-    console.log('· 未修改程序坞（加 --dock 可自动替换原图标）');
-  }
-
-  if (flag('relaunch')) {
-    relaunchLater(dest, Number(opt('relaunch-delay') || 15));
-    console.log(`✓ 将在 ${opt('relaunch-delay') || 15} 秒后通过启动器重新打开 ${app.name}（如正在运行会先退出）`);
-  } else {
-    console.log(`· 侧栏组件需要退出 ${app.name} 后从程序坞的启动器重新打开才会出现`);
-  }
-  console.log(`  日志：${LAUNCHER_LOG}`);
-  return dest;
+  await monitor.tick();
+  stopLoop = runLoop(monitor, { onError: (e) => log(`loop error: ${e.message}`) });
+  log(`${MARK.running} port=${port} ${withApp ? t('log.runningWithApp') : t('log.runningForeground')}`);
+  maybeCheckForUpdate(cfg, { log }).catch(() => {});
 }
 
-export function removeSidebar(cfg) {
+// ---------------------------------------------------------------------------------------------
+export async function relaunch(parsed) {
+  const sec = Number(parsed.opt('delay') ?? 15);
+  const state = readInstallState();
   const launchers = findInstalledLaunchers();
-  if (!launchers.length) return false;
-  try { dockRestore(findApp(cfg.appNames), launchers); } catch {}
-  uninstallLauncherApp();
-  return true;
-}
-
-export async function relaunch() {
-  const sec = Number(opt('delay') || 15);
-  const [launcher] = findInstalledLaunchers();
-  if (!launcher) throw new Error('没有找到启动器，请先运行 install');
+  const launcher = launchers.find((p) => p === state?.launcherPath) || launchers[0];
+  if (!launcher) throw new Error(t('err.noLauncher'));
   relaunchLater(launcher, sec);
-  console.log(`✓ 将在 ${sec} 秒后通过启动器重新打开 Codex（如正在运行会先退出）`);
+  console.log(t('cli.relaunchScheduled', { sec }));
   console.log('RELAUNCH_RESULT=scheduled');
 }
 
+// ---------------------------------------------------------------------------------------------
+const describe = (snap) => toDisplayWindows(snap).map((w) => t('cli.windowLeft', { label: w.label, pct: Math.round(100 - w.usedPercent) })).join(t('cli.listSep')) || t('cli.noWindows');
 
-// 侧栏模式相关的环境检查
-export async function doctorSidebar(ok) {
-  const cfg = sidebarConfig();
-  const port = await isPortOpen(cfg.debugPort);
-  ok(port, `侧栏模式：调试端口 ${cfg.debugPort}${port ? ' 已开启' : ' 未开启（从启动器打开 Codex 时会自动开启）'}`);
-  if (port) {
-    const targets = pickMainTargets(await listTargets(cfg.debugPort), cfg.targetFilter);
-    ok(targets.length > 0, `侧栏模式：Codex 主窗口 ${targets.length} 个`);
+export async function doctor(parsed) {
+  const cfg = buildConfig(parsed);
+  const P = paths();
+  const ok = (b, m) => console.log(`${b === null ? '·' : b ? '✓' : '✗'} ${tildify(m)}`);
+  const major = Number(process.versions.node.split('.')[0]);
+  console.log(`SideQuota ${VERSION}`);
+  ok(major >= 22, t('doc.node', { version: process.versions.node, path: process.execPath }));
+  ok(process.platform === 'darwin', t('doc.os', { platform: process.platform }));
+  const state = readInstallState();
+  const app = findApp(cfg.appNames, { appPath: parsed.opt('app') ? null : state?.appPath });
+  ok(!!app, app ? t('doc.app', { path: app.path }) : t('doc.noApp', { names: cfg.appNames.join(', ') }));
+  const bin = findCodexBin(cfg, app && app.path);
+  ok(!!bin, bin ? t('doc.codexBin', { path: bin }) : t('doc.noCodexBin'));
+  if (bin) {
+    const c = new AppServerClient(bin, { debug: parsed.flag('debug') });
+    try {
+      await c.start();
+      ok(true, t('doc.appServerOk', { summary: describe(await c.readRateLimits()) }));
+    } catch (e) {
+      ok(false, t('doc.appServerFail', { reason: e.message }));
+    } finally {
+      c.stop();
+    }
   }
+  const fb = readLatestFromSessions(cfg.sessionsDir);
+  ok(fb ? true : null, fb ? t('doc.sessions', { summary: describe(fb.snapshot) }) : t('doc.noSessions', { dir: cfg.sessionsDir }));
+
+  // Debug port: number, open, listening address, owner, Codex or not.
+  const port = hasAssignedPort(cfg) ? cfg.debugPort : null;
+  const running = app ? await codexDebugSession(app, cfg.targetFilter) : null;
+  if (!port) ok(null, t('doc.portUnassigned'));
+  const checkPort = running?.port ?? port;
+  if (checkPort) {
+    const pr = await probeDebugPort(checkPort, cfg.targetFilter);
+    const rows = listeners(checkPort);
+    const addrs = rows ? [...new Set(rows.map((r) => r.address))].join(', ') || '-' : t('doc.unknown');
+    const owners = rows ? [...new Set(rows.map((r) => `${r.command || '?'}(${r.pid})`))].join(', ') || '-' : t('doc.unknown');
+    const bad = nonLoopbackListeners(rows);
+    ok(pr.open ? pr.codex && !bad.length : null, t('doc.port', {
+      port: checkPort,
+      state: pr.open ? t('doc.portOpen') : t('doc.portClosed'),
+      owner: pr.open ? (pr.codex ? t('doc.portCodex') : t('doc.portForeign')) : '-',
+      addrs, owners,
+    }));
+    if (bad.length) ok(false, t('doc.nonLoopback'));
+    if (running && port && running.port !== port) ok(null, t('doc.portTakeover', { port: running.port, configured: port }));
+    if (pr.open && pr.codex) {
+      const st = await evaluateInMainWindows(checkPort, cfg.targetFilter, STATUS_EXPRESSION);
+      const list = (st || []).map((r) => r.value).filter(Boolean);
+      const mounted = list.some((s) => s.mounted);
+      const anchor = list.some((s) => s.anchorFound);
+      ok(list.length ? mounted : null, list.length ? (mounted ? t('doc.mounted') : anchor ? t('doc.mountSpace') : t('doc.mountMissing')) : t('doc.noWidget'));
+    }
+  }
+  ok(null, t('doc.securityNote'));
+
+  // Background process and launcher.
+  const lock = readLock(P.lock);
+  const alive = lock && isAlive(lock.pid) && isBackendPid(lock.pid, { notAfter: lock.createdAt });
+  ok(null, alive ? t('doc.backendRunning', { pid: lock.pid }) : t('doc.backendStopped'));
   const launchers = findInstalledLaunchers();
-  ok(true, launchers.length ? `侧栏模式：已安装启动器 ${launchers.join('、')}` : '侧栏模式：未安装');
+  if (!launchers.length) ok(null, t('doc.notInstalled'));
+  for (const l of launchers) {
+    const info = readLauncherInfo(l);
+    const outdated = !info.current || !info.version || compareVersions(info.version, VERSION) !== 0;
+    ok(!outdated, outdated ? t('doc.launcherOutdated', { path: l, version: info.version || '-' }) : t('doc.launcher', { path: l, version: info.version }));
+  }
+  if (state?.nodePath) ok(null, t('doc.launcherNode', { path: state.nodePath }));
+  const upd = readUpdateState();
+  if (upd?.latest && compareVersions(upd.latest, VERSION) > 0) ok(null, t('doc.updateAvailable', { latest: upd.latest }));
+  console.log(`\n${t('doc.paths', { config: tildify(P.config), log: tildify(P.log) })}`);
 }

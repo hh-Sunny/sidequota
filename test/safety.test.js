@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import vm from 'node:vm';
 import { cleanupLegacyMenubar } from '../src/legacy.js';
 import { isOurLauncher, installLauncherApp } from '../src/launcher.js';
 import { runningCommands, codexBusy } from '../src/busy.js';
 import { isOwnedApp, readPlistString } from '../src/ownership.js';
 import * as appProcesses from '../src/app.js';
+import { ensureDebugApp, Monitor, CANCELLED, LOOP_MS, REOPEN_GRACE_MS } from '../src/lifecycle.js';
 
 const HOME = os.homedir();
 const APP = path.join(HOME, 'Applications', 'ChatGPT Usage.app');
@@ -148,141 +148,154 @@ test('failed process discovery is unknown and must not permit automatic restart'
   assert.equal(codexBusy({ path: CLIENT }, { sessionsDir: '/synthetic', busy: {} }).busy, true);
 });
 
-const commandsSource = fs.readFileSync(new URL('../src/commands.js', import.meta.url), 'utf8');
-const ensureSource = commandsSource.slice(commandsSource.indexOf('async function ensureDebugApp('), commandsSource.indexOf('\nexport async function start('));
+// ensureDebugApp() and Monitor take their dependencies as arguments: the tests drive them
+// directly with fakes (no source slicing, no Codex, no dialogs).
 function restartHarness({ busy = false, choices = [], idleResult = 'idle' } = {}) {
-  const calls = { dialogs: [], quits: 0, launches: 0, waits: 0 };
-  const cancelled = Symbol('cancelled');
-  const cfg = { appNames: ['Synthetic'], debugPort: 9222 };
-  const context = {
-    CANCELLED: cancelled, TITLE: 'Synthetic widget',
+  const calls = { dialogs: [], quits: 0, launches: 0, waits: 0, opened: 0 };
+  const cfg = { appNames: ['Synthetic'], debugPort: 24567 };
+  const deps = {
+    log() {},
     findApp: () => ({ name: 'Synthetic', path: '/Applications/Synthetic.app' }),
-    isPortOpen: async () => false, isRunning: () => true,
-    codexBusy: () => ({ busy, reason: busy ? 'synthetic task' : '' }),
-    askDialog: (opts) => { calls.dialogs.push(opts); return choices.shift() ?? null; },
-    waitUntilIdle: async () => { calls.waits++; return idleResult; },
+    isRunning: () => true,
+    appDebugPorts: () => [],
+    probe: async () => ({ open: false, codex: false }),
+    listeners: () => [],
+    pickFreePort: async () => 25000,
+    persistPort() {},
+    codexBusy: () => ({ busy, reason: busy ? 'synthetic task' : '', names: busy ? ['synthetic'] : [] }),
+    askDialog: (opts) => { calls.dialogs.push(opts); return choices.length ? choices.shift() : null; },
+    notify() {},
+    waitUntilIdle: async () => { calls.waits++; return { result: idleResult, names: [] }; },
     quitApp: async () => { calls.quits++; return true; },
-    launchWithPort: async () => { calls.launches++; return true; },
-    spawnSync: () => ({ status: 0 }), log() {}, notify() {}, confirm: async () => false,
+    launchWithPort: async () => { calls.launches++; return { ok: true }; },
+    openApp: () => { calls.opened++; },
+    confirm: async () => false,
   };
-  vm.runInNewContext(`${ensureSource};globalThis.run=ensureDebugApp`, context);
-  return { calls, cancelled, run: () => context.run(cfg, { withApp: true }) };
+  return { calls, run: () => ensureDebugApp(cfg, { withApp: true }, deps) };
 }
 
 test('launcher never silently restarts a running app even when heuristics report idle', async () => {
   const h = restartHarness();
-  assert.equal(await h.run(), h.cancelled);
+  assert.equal(await h.run(), CANCELLED);
   assert.equal(h.calls.quits, 0);
   assert.equal(h.calls.dialogs.length, 1);
-  assert.equal(h.calls.dialogs[0].defaultButton, h.calls.dialogs[0].cancelButton);
+  assert.equal(h.calls.dialogs[0].defaultKey, h.calls.dialogs[0].cancelKey);
+  assert.equal(h.calls.opened, 1, 'Codex is brought to the front instead');
 });
 
 test('launcher explicit restart confirmation still works', async () => {
-  const h = restartHarness({ choices: ['立即重启'] });
+  const h = restartHarness({ choices: ['now'] });
   await h.run();
   assert.equal(h.calls.quits, 1);
   assert.equal(h.calls.launches, 1);
 });
 
 test('waiting for idle requires a second explicit confirmation before quitting', async () => {
-  const h = restartHarness({ busy: true, choices: ['任务完成后确认重启', '稍后手动重启'] });
-  assert.equal(await h.run(), h.cancelled);
+  const h = restartHarness({ busy: true, choices: ['wait', 'later'] });
+  assert.equal(await h.run(), CANCELLED);
   assert.equal(h.calls.waits, 1);
   assert.equal(h.calls.dialogs.length, 2);
   assert.equal(h.calls.quits, 0);
 });
 
 test('waiting stops if the app has already quit', async () => {
-  const h = restartHarness({ busy: true, choices: ['任务完成后确认重启'], idleResult: 'quit' });
-  assert.equal(await h.run(), h.cancelled);
+  const h = restartHarness({ busy: true, choices: ['wait'], idleResult: 'quit' });
+  assert.equal(await h.run(), CANCELLED);
   assert.equal(h.calls.dialogs.length, 1);
   assert.equal(h.calls.quits, 0);
   assert.equal(h.calls.launches, 0);
 });
 
 test('dismissing the confirmation after waiting never quits the app', async () => {
-  const h = restartHarness({ busy: true, choices: ['任务完成后确认重启', null] });
-  assert.equal(await h.run(), h.cancelled);
-  assert.equal(h.calls.dialogs[1].defaultButton, h.calls.dialogs[1].cancelButton);
+  const h = restartHarness({ busy: true, choices: ['wait', null] });
+  assert.equal(await h.run(), CANCELLED);
+  assert.equal(h.calls.dialogs[1].defaultKey, h.calls.dialogs[1].cancelKey);
   assert.equal(h.calls.quits, 0);
 });
 
 test('explicit confirmation after waiting can restart the app', async () => {
-  const h = restartHarness({ busy: true, choices: ['任务完成后确认重启', '立即重启'] });
+  const h = restartHarness({ busy: true, choices: ['wait', 'now'] });
   await h.run();
   assert.equal(h.calls.quits, 1);
   assert.equal(h.calls.launches, 1);
 });
 
-const startSource = commandsSource.slice(commandsSource.indexOf('export async function start('), commandsSource.indexOf('\nconst LOCK =')).replace('export async function', 'async function');
-async function lifecycleHarness({ knownApp = true } = {}) {
-  const calls = { stopped: 0, removed: 0, released: 0, scans: 0 };
-  let open = true, pids = [42], poll;
+function lifecycleHarness({ knownApp = true, initialPids = [42] } = {}) {
+  const calls = { stopped: 0, kinds: [], scans: 0, pushes: 0, notified: 0 };
+  let open = true, pids = initialPids, now = 1_000_000;
   const app = knownApp ? { name: 'Synthetic', path: '/Applications/Synthetic.app' } : null;
-  const context = {
-    sidebarConfig: () => ({ debugPort: 9222 }), flag: () => true,
-    acquireLock: () => true, releaseLock: () => { calls.released++; },
-    ensureDebugApp: async () => app, getAppPids: () => pids, isRunning: () => !!pids?.length,
-    findCodexBin: () => null, widgetSource: () => '', CANCELLED: Symbol(), log() {},
-    UsageInsights: class { on() {} payload() {} stop() {} },
-    UsageSync: class { on() {} async start() {} payload() {} refresh() {} stop() {} },
-    Injector: class { async scan() { calls.scans++; } async status() { return []; } async pushAll() {} async removeAll() { calls.removed++; } },
-    isPortOpen: async () => open, setInterval: (fn) => { poll = fn; return 1; }, clearInterval() {},
-    process: { on() {}, exit() { calls.stopped++; } },
+  const monitor = new Monitor({
+    app, port: 24567, withApp: true, now: () => now,
+    deps: {
+      isPortOpen: async () => open,
+      getAppPids: () => pids,
+      injector: { scan: async () => { calls.scans++; }, status: async () => [], pushAll: async () => { calls.pushes++; } },
+      sync: { refresh() {} },
+      log() {},
+      notify: () => { calls.notified++; },
+      shutdown: (kind) => { calls.stopped++; calls.kinds.push(kind); },
+    },
+  });
+  return {
+    calls, monitor,
+    start: () => monitor.tick(),
+    poll: async (nextOpen, nextPids = pids, advanceMs = LOOP_MS) => { open = nextOpen; pids = nextPids; now += advanceMs; await monitor.tick(); },
   };
-  vm.runInNewContext(`${startSource};globalThis.run=start`, context);
-  await context.run();
-  return { calls, poll: async (nextOpen, nextPids = pids) => { open = nextOpen; pids = nextPids; await poll(); } };
 }
 
 test('temporary debugger failures do not remove the widget while the same app is alive', async () => {
-  const h = await lifecycleHarness();
+  const h = lifecycleHarness();
+  await h.start();
   await h.poll(false); await h.poll(false); await h.poll(false);
   assert.equal(h.calls.stopped, 0);
-  assert.equal(h.calls.removed, 0);
   await h.poll(true);
   assert.equal(h.calls.scans, 2, 'recovery resumes injection without restarting the app');
 });
 
 test('unknown process state cannot confirm an app exit', async () => {
-  const h = await lifecycleHarness();
+  const h = lifecycleHarness();
+  await h.start();
   await h.poll(false, null); await h.poll(false, null);
   assert.equal(h.calls.stopped, 0);
-  assert.equal(h.calls.released, 0);
 });
 
 test('two confirmed app exits still stop the component and release its lock', async () => {
-  const h = await lifecycleHarness();
+  const h = lifecycleHarness();
+  await h.start();
   await h.poll(false, []); assert.equal(h.calls.stopped, 0);
   await h.poll(false, []);
-  assert.equal(h.calls.stopped, 1);
-  assert.equal(h.calls.removed, 1);
-  assert.equal(h.calls.released, 1);
+  assert.deepEqual(h.calls.kinds, ['quit']);
 });
 
-test('a replacement app without debugging releases the old component lock', async () => {
-  const h = await lifecycleHarness();
+test('a replacement app without debugging releases the old component lock after a grace period', async () => {
+  const h = lifecycleHarness();
+  await h.start();
   await h.poll(false, [84]); await h.poll(false, [84]);
-  assert.equal(h.calls.stopped, 1);
-  assert.equal(h.calls.released, 1);
+  assert.equal(h.calls.stopped, 0, 'a relaunch with debugging may still open its port');
+  await h.poll(false, [84], REOPEN_GRACE_MS);
+  assert.deepEqual(h.calls.kinds, ['reopened']);
+  assert.equal(h.calls.notified, 1, 'REG-29: the user is told once why the widget is gone');
 });
 
 test('a replacement debug app becomes the new process baseline', async () => {
-  const h = await lifecycleHarness();
-  await h.poll(true, [84]); await h.poll(false, [84]); await h.poll(false, [84]);
+  const h = lifecycleHarness();
+  await h.start();
+  await h.poll(true, [84]); await h.poll(false, [84]); await h.poll(false, [84], REOPEN_GRACE_MS);
   assert.equal(h.calls.stopped, 0);
   await h.poll(true, [84]); assert.equal(h.calls.scans, 3);
 });
 
 test('unknown observations break the consecutive exit confirmation sequence', async () => {
-  const h = await lifecycleHarness();
+  const h = lifecycleHarness();
+  await h.start();
   await h.poll(false, []); await h.poll(false, null); await h.poll(false, []);
   assert.equal(h.calls.stopped, 0);
   await h.poll(false, []); assert.equal(h.calls.stopped, 1);
 });
 
 test('an unidentified app is kept waiting rather than inferred to have quit', async () => {
-  const h = await lifecycleHarness({ knownApp: false });
+  const h = lifecycleHarness({ knownApp: false });
+  await h.start();
   await h.poll(false); await h.poll(false);
   assert.equal(h.calls.stopped, 0);
 });

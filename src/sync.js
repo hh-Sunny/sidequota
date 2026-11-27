@@ -2,17 +2,27 @@ import { EventEmitter } from 'node:events';
 import { AppServerClient } from './appServer.js';
 import { mergeSnapshot, toDisplayWindows } from './normalize.js';
 import { readLatestFromSessions, watchSessions } from './sessions.js';
+import { MARK, withOnce } from './log.js';
 
-// 自动同步：启动读取 + 定时轮询（前台 / 后台不同间隔）+ 会话文件变化触发 + 倒计时归零触发 + app-server 推送
-// 事件：'change'
+// Error codes in the payload (the widget shows its own localized text).
+export const SYNC_ERRORS = Object.freeze({ failed: 'sync_failed', unavailable: 'unavailable' });
+
+const RECONNECT_MIN_MS = 10000;
+const RECONNECT_MAX_MS = 5 * 60 * 1000;
+
+// Automatic sync: initial read + polling (focused / background intervals) + session file
+// changes + reset-time trigger + app-server pushes. Events: 'change', 'sessions'.
 export class UsageSync extends EventEmitter {
-  constructor({ cfg, codexBin, isFocused, log, debug = false }) {
+  constructor({ cfg, codexBin, isFocused, log, debug = false, createClient, watch = watchSessions, readFallback = readLatestFromSessions }) {
     super();
     this.cfg = cfg;
     this.codexBin = codexBin;
     this.isFocused = isFocused || (async () => true);
-    this.log = log;
+    this.log = withOnce(log || (() => {}));
     this.debug = debug;
+    this.createClient = createClient || ((bin) => new AppServerClient(bin, { debug }));
+    this.watch = watch;
+    this.readFallback = readFallback;
     this.snapshot = null;
     this.syncedAt = null;
     this.source = null;
@@ -21,6 +31,8 @@ export class UsageSync extends EventEmitter {
     this.client = null;
     this.pollTimer = null;
     this.resetTimer = null;
+    this.reconnectTimer = null;
+    this.reconnectDelay = RECONNECT_MIN_MS;
     this.inflight = null;
     this.stopped = false;
   }
@@ -36,56 +48,70 @@ export class UsageSync extends EventEmitter {
 
   async start() {
     await this.#startClient();
-    this.unwatch = watchSessions(this.cfg.sessionsDir, () => this.#throttledSessionRefresh());
-    await this.refresh('启动');
+    this.unwatch = this.watch(this.cfg.sessionsDir, () => {
+      this.emit('sessions');
+      this.#throttledSessionRefresh();
+    });
+    await this.refresh('start');
+  }
+
+  #scheduleReconnect() {
+    if (this.stopped || this.reconnectTimer) return;
+    const delay = this.reconnectDelay;
+    this.reconnectDelay = Math.min(RECONNECT_MAX_MS, this.reconnectDelay * 2);
+    this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.#startClient().catch(() => {}); }, delay);
+    this.reconnectTimer.unref?.();
   }
 
   async #startClient() {
     if (!this.codexBin || this.stopped) return;
-    const c = new AppServerClient(this.codexBin, { debug: this.debug });
+    const c = this.createClient(this.codexBin);
     c.on('rateLimits', (snap) => {
       this.lastPush = { snap, at: Date.now() };
       this.snapshot = mergeSnapshot(this.snapshot, snap);
       this.source = 'app-server';
-      this.#accept('app-server 推送');
+      this.#accept('push');
     });
     c.on('exit', () => {
       if (this.client === c) this.client = null;
       if (!this.stopped) {
-        this.log('app-server 已断开，10 秒后重连');
-        setTimeout(() => this.#startClient().catch(() => {}), 10000);
+        this.log.once('app-server', `${MARK.appServerDown} app-server disconnected; reconnecting with backoff`);
+        this.#scheduleReconnect();
       }
     });
     try {
       await c.start();
+      if (this.stopped) { c.stop(); return; }
       this.client = c;
-      this.log(`已连接 app-server：${this.codexBin}`);
+      this.reconnectDelay = RECONNECT_MIN_MS;
+      this.log.recover('app-server');
+      this.log(`${MARK.appServer} ${this.codexBin}`);
     } catch (e) {
-      this.log(`app-server 启动失败，将使用会话记录作为数据源：${e.message}`);
+      this.log.once('app-server', `${MARK.appServerDown} app-server unavailable, using session logs: ${e.message}`);
       c.stop();
     }
   }
 
   #accept(reason, syncedAt = Date.now()) {
-    if (this.error) this.log('额度读取已恢复');
+    this.log.recover('sync', `${MARK.syncRecovered} rate limits readable again`);
     this.syncedAt = syncedAt;
     this.error = null;
     this.failures = 0;
-    if (this.debug) this.log(`额度已更新（${reason}）`);
+    if (this.debug) this.log(`rate limits updated (${reason})`);
     this.#scheduleResetCheck();
     this.emit('change', this.payload());
   }
 
-  // 对话进行中会频繁写文件，限制为最多 15 秒拉一次
+  // Conversations write files often: at most one pull per 15 seconds.
   #throttledSessionRefresh() {
     const wait = 15000 - (Date.now() - (this.lastRefreshAt || 0));
-    if (wait <= 0) return this.refresh('会话更新');
+    if (wait <= 0) return this.refresh('sessions');
     if (!this.sessionTimer) {
-      this.sessionTimer = setTimeout(() => { this.sessionTimer = null; this.refresh('会话更新'); }, wait);
+      this.sessionTimer = setTimeout(() => { this.sessionTimer = null; this.refresh('sessions'); }, wait);
     }
   }
 
-  // 同一时间只跑一次拉取
+  // Only one pull at a time.
   refresh(reason) {
     if (this.inflight) return this.inflight;
     this.inflight = this.#doRefresh(reason).finally(() => {
@@ -101,31 +127,42 @@ export class UsageSync extends EventEmitter {
       try {
         const startedAt = Date.now();
         let snap = mergeSnapshot(null, await this.client.readRateLimits());
-        // 读取期间收到的推送更新，叠加在完整快照之上
+        // Pushes received during the read are applied on top of the full snapshot.
         if (this.lastPush && this.lastPush.at >= startedAt) snap = mergeSnapshot(snap, this.lastPush.snap);
         this.snapshot = snap;
         this.source = 'app-server';
         this.#accept(reason);
         return;
       } catch (e) {
-        this.log(`读取额度失败：${e.message}`);
-        // 请求超时通常是 app-server 卡住了（例如睡眠唤醒后），重启它
-        if (/超时/.test(e.message) && this.client) { this.log('重启 app-server'); this.client.stop(); }
+        this.log.once('sync', `${MARK.syncFailed} reading rate limits failed: ${e.message}`);
+        // A timeout usually means app-server is stuck (e.g. after sleep): restart it.
+        // Drop the reference immediately so nothing writes to a closing pipe.
+        if (e.code === 'ETIMEDOUT' && this.client) {
+          const c = this.client;
+          this.client = null;
+          c.stop();
+        }
       }
     }
-    const appServerFailed = !!this.client;
-    const fallback = readLatestFromSessions(this.cfg.sessionsDir);
-    // 只有会话记录比当前数据更新时才采用，避免一次临时的网络失败把较新的数据换成旧记录
-    if (fallback && (!this.syncedAt || fallback.mtime > this.syncedAt)) {
+    const appServerFailed = !!this.codexBin;
+    const fallback = this.readFallback(this.cfg.sessionsDir);
+    // Compare the same rounded value that is stored, so an unchanged file is never "newer".
+    const fallbackAt = fallback ? Math.round(fallback.mtime) : null;
+    // Only adopt session data that is newer than what we have: one network failure must
+    // not replace fresher app-server data with an old log record.
+    if (fallback && (!this.syncedAt || fallbackAt > this.syncedAt)) {
       this.snapshot = fallback.snapshot;
       this.source = 'sessions';
-      this.#accept(`${reason}，来自会话记录`, Math.round(fallback.mtime));
-      if (appServerFailed) this.failures = 1; // app-server 仍需尽快重试
+      if (!this.loggedFallback) { this.loggedFallback = true; this.log(`${MARK.fallback} using session logs`); }
+      this.#accept(`${reason}, sessions`, fallbackAt);
+      if (appServerFailed) this.failures = 1; // app-server should still be retried soon
       return;
     }
+    // Session-only mode with unchanged data is not a failure.
+    if (fallback && !appServerFailed && this.source === 'sessions') return;
     this.failures++;
-    // 已有数据时保留原数据，只标记同步失败；界面会显示"同步失败，稍后自动重试"
-    this.error = this.snapshot ? '同步失败' : '无法获取额度数据';
+    // Keep existing data and only flag the failure; the widget shows "sync failed, retrying".
+    this.error = this.snapshot ? SYNC_ERRORS.failed : SYNC_ERRORS.unavailable;
     this.emit('change', this.payload());
   }
 
@@ -134,11 +171,19 @@ export class UsageSync extends EventEmitter {
     if (this.stopped) return;
     let sec;
     if (this.failures > 0) sec = Math.min(300, 30 * 2 ** (this.failures - 1));
-    else sec = (await this.isFocused()) ? this.cfg.pollFocusedSec : this.cfg.pollBackgroundSec;
-    this.pollTimer = setTimeout(() => this.refresh('定时'), sec * 1000);
+    else {
+      let focused = false;
+      try {
+        focused = await Promise.race([Promise.resolve(this.isFocused()), new Promise((r) => setTimeout(() => r(false), 3000).unref?.())]);
+      } catch {}
+      sec = focused ? this.cfg.pollFocusedSec : this.cfg.pollBackgroundSec;
+    }
+    if (this.stopped) return;
+    clearTimeout(this.pollTimer);
+    this.pollTimer = setTimeout(() => this.refresh('poll'), sec * 1000);
   }
 
-  // 最近的重置时刻过后 3 秒拉一次；若服务端仍返回已过期的时间，30 秒后再试
+  // Pull 3 seconds after the nearest reset; if the server still reports an expired time, retry in 30 s.
   #scheduleResetCheck() {
     clearTimeout(this.resetTimer);
     const nowSec = Date.now() / 1000;
@@ -147,7 +192,7 @@ export class UsageSync extends EventEmitter {
     const expired = ts.some((t) => t <= nowSec);
     const next = Math.min(...ts.filter((t) => t > nowSec), Infinity);
     const delayMs = expired ? 30000 : (next - nowSec + 3) * 1000;
-    if (Number.isFinite(delayMs)) this.resetTimer = setTimeout(() => this.refresh('额度重置'), Math.min(delayMs, 2 ** 31 - 1));
+    if (Number.isFinite(delayMs)) this.resetTimer = setTimeout(() => this.refresh('reset'), Math.min(delayMs, 2 ** 31 - 1));
   }
 
   stop() {
@@ -155,7 +200,8 @@ export class UsageSync extends EventEmitter {
     clearTimeout(this.pollTimer);
     clearTimeout(this.resetTimer);
     clearTimeout(this.sessionTimer);
+    clearTimeout(this.reconnectTimer);
     if (this.unwatch) this.unwatch();
-    if (this.client) this.client.stop();
+    if (this.client) { const c = this.client; this.client = null; c.stop(); }
   }
 }

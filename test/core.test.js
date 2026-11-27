@@ -11,6 +11,9 @@ import { readLatestFromSessions } from '../src/sessions.js';
 import { AppServerClient } from '../src/appServer.js';
 import { pickMainTargets } from '../src/cdp.js';
 import { runningCommands, codexBusy } from '../src/busy.js';
+import { setLocale } from '../src/i18n.js';
+
+setLocale('zh-CN');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROLLOUT = { limit_id: 'codex', primary: { used_percent: 9.0, window_minutes: 300, resets_at: 1793809099 },
@@ -91,12 +94,12 @@ test('app-server 临时失败时保留较新的数据，并尽快重试', async 
   await sync.refresh('测试');
   assert.equal(sync.source, 'app-server');          // 没有被旧会话记录覆盖
   assert.ok(sync.syncedAt >= goodAt);             // 仍是 app-server 的数据（期间的推送可能让时间略晚）
-  assert.equal(sync.payload().error, '同步失败');
+  assert.equal(sync.payload().error, 'sync_failed');
   assert.equal(sync.failures, 1);                    // 30 秒后重试
   fs.writeFileSync(failFlag, '0');
   await sync.refresh('测试');
   assert.equal(sync.payload().error, null);
-  assert.ok(logs.some((l) => l.includes('已恢复')));
+  assert.ok(logs.some((l) => l.includes('[sidequota] sync-recovered')));
   } finally {
     sync.stop();
     delete process.env.FAKE_FAIL_FILE;
@@ -159,4 +162,132 @@ test('只有每周额度的套餐（如 Pro）只显示每周', () => {
     assert.deepEqual(toDisplayWindows(normalizeSnapshot(raw)).map((w) => w.label), ['每周']);
   }
   assert.deepEqual(toDisplayWindows(normalizeSnapshot({ primary: null, secondary: null })), []);
+});
+
+test('window labels follow the backend language and keep window-length naming', () => {
+  assert.equal(windowLabel(300, 'en'), '5-hour');
+  assert.equal(windowLabel(10080, 'en'), 'Weekly');
+  assert.equal(windowLabel(1440, 'zh-CN'), '1 天');
+});
+
+// ---- app-server robustness (P1-3, P2-17, MIG-11) ----
+import { CLIENT_INFO } from '../src/appServer.js';
+import { VERSION } from '../src/version.js';
+
+function fakeClient(t, mode, extraEnv = {}) {
+  const saved = { ...process.env };
+  process.env.FAKE_MODE = mode;
+  Object.assign(process.env, extraEnv);
+  t.after(() => { for (const k of ['FAKE_MODE', ...Object.keys(extraEnv)]) delete process.env[k]; Object.assign(process.env, saved); });
+  return new AppServerClient(path.join(here, 'fake-codex.js'));
+}
+
+test('REG-03: a request after app-server closed its stdin rejects instead of crashing the process', async (t) => {
+  const c = fakeClient(t, 'close-stdin');
+  const exits = [];
+  c.on('exit', (r) => exits.push(r));
+  await c.start();
+  await new Promise((r) => setTimeout(r, 50));
+  const t0 = Date.now();
+  await assert.rejects(c.readRateLimits());
+  // A second request after the pipe broke is rejected as well, without waiting for a timeout.
+  await assert.rejects(c.readRateLimits());
+  assert.ok(Date.now() - t0 < 5000);
+  assert.ok(exits.length >= 1, 'a broken pipe is reported as a disconnect');
+  c.stop();
+});
+
+test('REG-03: requests racing with app-server exit are rejected and the client reports exit', async (t) => {
+  const c = fakeClient(t, 'exit-after-init');
+  const exited = new Promise((r) => c.on('exit', r));
+  await c.start();
+  const pending = c.readRateLimits().then(() => 'resolved', () => 'rejected');
+  await exited;
+  assert.equal(await pending, 'rejected');
+  assert.equal(c.running, false);
+});
+
+test('REG-21: a missing executable rejects start() quickly instead of waiting for the 15 s timeout', async () => {
+  const c = new AppServerClient(path.join(here, 'does-not-exist'));
+  const t0 = Date.now();
+  await assert.rejects(c.start());
+  assert.ok(Date.now() - t0 < 1000);
+});
+
+test('REG-21: a server request read after exit never throws', async (t) => {
+  const c = fakeClient(t, 'request-then-exit');
+  const uncaught = [];
+  const onErr = (e) => uncaught.push(e);
+  process.on('uncaughtException', onErr);
+  t.after(() => process.off('uncaughtException', onErr));
+  await c.start().catch(() => {});
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(uncaught, []);
+});
+
+test('MIG-11 / VER-01: clientInfo uses the new name and the package version', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sq-init-')), 'init.json');
+  const c = fakeClient(t, '', { FAKE_INIT_FILE: file });
+  await c.start();
+  c.stop();
+  const params = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(params.clientInfo, { name: 'sidequota', title: 'SideQuota', version: VERSION });
+  assert.deepEqual(CLIENT_INFO, params.clientInfo);
+});
+
+test('REG-03: a stuck app-server is dropped at once on timeout so nothing writes to a closing pipe', async (t) => {
+  t.mock.method(fs, 'watch', () => ({ close() {}, on() {} }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sq-sync-'));
+  let created = 0;
+  const sync = new UsageSync({
+    cfg: { sessionsDir: dir, pollFocusedSec: 60, pollBackgroundSec: 300 }, codexBin: '/synthetic/codex',
+    createClient: () => {
+      created++;
+      const c = new (class extends AppServerClient {
+        async start() {}
+        async readRateLimits() { throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }); }
+        stop() { this.stopped = true; this.emit('exit', 'stopped'); }
+      })('/synthetic/codex');
+      return c;
+    },
+  });
+  await sync.start();
+  assert.equal(created, 1);
+  await sync.refresh('test');
+  assert.equal(sync.client, null);
+  assert.equal(sync.payload().error, 'unavailable');
+  sync.stop();
+});
+
+// ---- P2-6: session-log fallback without app-server ----
+for (const fraction of [0.2, 0.7]) {
+  test(`REG-12: unchanged session data is not a failure (mtime fraction ${fraction})`, async (t) => {
+    t.mock.method(fs, 'watch', () => ({ close() {}, on() {} }));
+    const mtime = Math.floor(Date.now() - 60000) + fraction;
+    const snap = normalizeSnapshot(ROLLOUT);
+    const sync = new UsageSync({ cfg: { sessionsDir: '/synthetic', pollFocusedSec: 60, pollBackgroundSec: 300 }, codexBin: null,
+      readFallback: () => ({ snapshot: snap, mtime }) });
+    await sync.start();
+    assert.equal(sync.source, 'sessions');
+    await sync.refresh('again');
+    await sync.refresh('again');
+    assert.equal(sync.payload().error, null);
+    assert.equal(sync.failures, 0);
+    sync.stop();
+  });
+}
+
+test('REG-26: the sessions watcher attaches once a missing folder appears; CODEX_HOME sets the default folder', async () => {
+  const { watchSessions } = await import('../src/sessions.js');
+  const { defaultSessionsDir } = await import('../src/config.js');
+  let exists = false, attached = 0;
+  const stop = watchSessions('/synthetic/sessions', () => {}, 10, { retryMs: 5, exists: () => exists, watch: () => { attached++; return { close() {}, on() {} }; } });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(attached, 0);
+  exists = true;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(attached, 1);
+  stop();
+  assert.equal(defaultSessionsDir({ CODEX_HOME: '/synthetic/codex-home' }, '/synthetic/home'), '/synthetic/codex-home/sessions');
+  assert.equal(defaultSessionsDir({}, '/synthetic/home'), '/synthetic/home/.codex/sessions');
 });

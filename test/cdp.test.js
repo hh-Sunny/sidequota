@@ -153,12 +153,12 @@ test('statistics and quota bindings request separate refreshes without consuming
   injector.onRefresh = () => quota++;
   injector.onInsights = () => insights++;
   assert.equal(await injector.scan(), 1);
-  assert.deepEqual(messages.filter(m => m.method === 'Runtime.addBinding').map(m => m.params.name), ['__codexUsageRefresh', '__codexUsageInsights']);
+  assert.deepEqual(messages.filter(m => m.method === 'Runtime.addBinding').map(m => m.params.name), ['__sidequotaRefresh', '__sidequotaInsights']);
   const emit = (name) => instances[0].dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ method: 'Runtime.bindingCalled', params: { name, payload: 'untrusted-page-text' } }) }));
-  emit('__codexUsageInsights');
+  emit('__sidequotaInsights');
   assert.equal(insights, 1);
   assert.equal(quota, 0);
-  emit('__codexUsageRefresh');
+  emit('__sidequotaRefresh');
   assert.equal(insights, 1);
   assert.equal(quota, 1);
   emit('unrelatedBinding');
