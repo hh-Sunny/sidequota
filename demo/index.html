@@ -3,199 +3,541 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChatGPT Usage Visualizer · 在线体验</title>
-<meta name="description" content="在 Codex 侧栏显示 5 小时与每周额度、重置倒计时的组件，在线体验四种样式。">
+<title>SideQuota — Codex 侧栏额度看板</title>
+<meta name="description" content="SideQuota for Codex：把 Codex 侧栏的空白变成额度看板。5 小时与每周额度、重置倒计时、今日 Token，数据只在本机处理。">
+<meta property="og:title" content="SideQuota — Codex 侧栏额度看板">
+<meta property="og:description" content="把 Codex 侧栏的空白，变成额度看板。数据只在本机处理。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hh-sunny.github.io/sidequota/demo/">
+<meta property="og:image" content="https://hh-sunny.github.io/sidequota/docs/preview-light.png">
+<link rel="canonical" href="https://hh-sunny.github.io/sidequota/demo/">
 <style>
   :root {
-    --bg: #eef1ef; --panel: #ffffff; --line: #e2e5e3; --text: #23292a; --muted: #6b7471;
-    --accent: #5e7f6b; --win: #ffffff; --rail: #eceeed; --list: #f4f5f4; --chip: #e4e6e5;
+    --page:#f6f7f8; --ink:#23292a; --ink2:#555c63; --ink3:#7a8087; --rule:#e3e5e8; --panel:#ffffff; --pill:#d9dce0; --accent:#3d6b52; --accent-ink:#ffffff;
+    --win:#f7f8fa; --rail:#f0f2f5; --nav:#4d4f68; --navsoft:#9a9cae; --hair:#e2e4e9; --ph:#e2e5ea; --ph2:#d6d9df; --side:#f3f4f7; --navon:#e3e5ea;
+    color-scheme: light;
   }
   body.dark {
-    --bg: #141716; --panel: #1d2120; --line: #2e3432; --text: #e6e9e7; --muted: #9aa29e;
-    --accent: #86b097; --win: #1b1d1c; --rail: #202322; --list: #1e2120; --chip: #2a2e2c;
+    --page:#121315; --ink:#e8e9eb; --ink2:#a4a8af; --ink3:#868b93; --rule:#2a2c30; --panel:#1b1c1f; --pill:#34373c; --accent:#86b097; --accent-ink:#121315;
+    --win:#1e1f22; --rail:#18191b; --nav:#b4b6c2; --navsoft:#6e7080; --hair:#2c2e32; --ph:#2a2c30; --ph2:#34373c; --side:#1b1c1f; --navon:#2a2c31;
+    color-scheme: dark;
   }
-  * { box-sizing: border-box; margin: 0; }
-  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; transition: background .3s; }
-  html, body { height: 100%; }
-  header { max-width: 820px; margin: 0 auto; padding: 14px 24px 0; height: 64px; }
-  h1 { font-size: 19px; letter-spacing: .3px; }
-  header p { color: var(--muted); margin-top: 4px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  header a { color: var(--accent); }
-  main { max-width: 820px; margin: 0 auto; padding: 10px 24px 16px; height: calc(100% - 64px); min-height: 520px; display: grid; grid-template-columns: 286px 460px; justify-content: center; gap: 12px; align-items: stretch; }
-  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } .win { height: 560px; } header p { white-space: normal; } header { height: auto; } }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; transition: background .25s, color .25s; }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 
-  /* 模拟的 Codex 窗口 */
-  .win { background: var(--win); border-radius: 14px; overflow: hidden; display: flex; height: 100%; min-height: 500px; border: 1px solid var(--line); box-shadow: 0 18px 50px rgba(0,0,0,.12); position: relative; }
-  .lights { position: absolute; left: 16px; top: 15px; display: flex; gap: 8px; z-index: 2; }
-  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
-  .rail { flex-shrink: 0; background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 16px; gap: 12px; transition: width .3s; }
-  .gauge { all: unset; cursor: default; display: grid; place-items: center; }
-  .avatar { width: 28px; height: 28px; border-radius: 50%; background: #8b938f; color: #fff; font-size: 11px; display: grid; place-items: center; }
-  .list { width: 170px; background: var(--list); border-right: 1px solid var(--line); padding: 50px 10px 10px; font-size: 13px; }
-  .list .t { color: var(--muted); font-size: 12px; padding: 6px 10px; }
-  .list .row { padding: 8px 10px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .list .row.on { background: var(--chip); }
-  .chat { flex: 1; min-width: 0; position: relative; font-size: 13px; line-height: 1.75; padding: 56px 22px; color: var(--text); }
-  .chat .dim { color: var(--muted); font-size: 13px; }
-  .composer { position: absolute; left: 16px; right: 16px; bottom: 18px; height: 80px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; color: var(--muted); font-size: 13px; }
-  .hint { position: absolute; left: 70px; bottom: 140px; background: var(--accent); color: #fff; font-size: 12px; padding: 6px 10px; border-radius: 8px; pointer-events: none; transition: opacity .4s; }
-  .hint::before { content: ""; position: absolute; left: -6px; top: 50%; margin-top: -6px; border: 6px solid transparent; border-right-color: var(--accent); border-left: 0; }
-  @media (max-width: 860px) { .list { display: none; } }
+  /* 顶栏 */
+  .bar0 { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+  .bar0 .mark { font-size: 16px; font-weight: 700; letter-spacing: .2px; }
+  .bar0 .sub { color: var(--ink3); }
+  .bar0 .sp { flex: 1; }
+  .pill { border: 1px solid var(--pill); border-radius: 999px; padding: 3px; display: inline-flex; gap: 2px; font-size: 12px; }
+  .pill button { border: 0; background: transparent; padding: 2px 10px; border-radius: 999px; color: var(--ink2); cursor: pointer; }
+  .pill button[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+  .gh { text-decoration: none; color: var(--ink2); white-space: nowrap; }
+  .gh:hover { color: var(--ink); }
 
-  /* 控制面板 */
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 11px; overflow-y: auto; }
-  .panel h2 { font-size: 14px; }
-  .group { display: flex; flex-direction: column; gap: 6px; }
-  .group > span { font-size: 11.5px; color: var(--muted); }
-  .seg { display: flex; gap: 6px; flex-wrap: wrap; }
-  .seg button, .btn { font: inherit; font-size: 12px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px; cursor: pointer; }
-  .seg button.on { border-color: var(--accent); color: var(--accent); }
-  .btn:hover, .seg button:hover { background: var(--chip); }
-  .srow { display: grid; grid-template-columns: 44px 1fr 52px; align-items: center; gap: 8px; font-size: 12px; }
-  .srow span { color: var(--muted); }
-  .srow input { width: 100%; accent-color: var(--accent); }
-  .srow b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-  .note { font-size: 11px; color: var(--muted); line-height: 1.55; }
+  /* 首屏 */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 540px; gap: 36px; padding: 40px 0 18px; align-items: start; }
+  .hero h1 { font-size: 36px; line-height: 1.22; letter-spacing: -.3px; margin: 40px 0 0; }
+  .hero .lead { font-size: 15px; color: var(--ink2); line-height: 1.75; margin: 16px 0 0; }
+  .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+  .btn { font-size: 13.5px; padding: 10px 16px; border-radius: 9px; border: 1px solid var(--pill); background: transparent; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.pri:hover { filter: brightness(1.06); background: var(--accent); }
+  .fine { font-size: 12px; color: var(--ink3); margin-top: 14px; line-height: 1.6; }
+  .copied { font-size: 12px; color: var(--accent); margin-left: 4px; min-height: 1em; }
+  .stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .stage .seg2 { background: var(--panel); }
+  .badge { position: absolute; right: 0; top: 0; z-index: 5; font-size: 11px; border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 2px 9px; background: var(--panel); }
+  .stage .cap { font-size: 12px; color: var(--ink3); text-align: center; line-height: 1.5; }
+  .fit { width: 100%; display: flex; justify-content: center; }
+  .scaler { transform-origin: top center; }
+
+  /* 模拟 Codex 窗口（简化外观，导航图标为通用占位） */
+  .cx { position: relative; display: flex; width: 540px; background: var(--win); border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 44px rgba(0,0,0,.14); color: var(--ink); transition: height .15s ease; }
+  .cx-rail { position: relative; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; width: 52px; background: var(--rail); border-right: 1px solid var(--hair); overflow: hidden; }
+  .lights { display: flex; gap: 6px; padding: 14px 0 10px; }
+  .lights i { width: 9px; height: 9px; border-radius: 50%; display: block; background: var(--ph2); }
+  .lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .nav { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .nav .ni { width: 32px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--nav); }
+  .nav .ni.on { background: var(--navon); }
+  .nav .ni svg, .act svg { width: 18px; height: 18px; }
+  .nav .nsep { width: 22px; height: 1px; background: var(--hair); margin: 4px 0; }
+  .spacer { flex: 1 1 auto; width: 100%; min-height: 0; }
+  .cx.before .spacer { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--nav) 9%, transparent) 6px 7px); }
+  .cx.before [data-sidequota] { display: none !important; }
+  .cx.reveal [data-sidequota] { animation: reveal .5s ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
+  .bottom { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 6px 0 14px; flex-shrink: 0; }
+  .ubtn { width: 26px; height: 26px; border-radius: 50%; border: 1.6px solid var(--navsoft); display: grid; place-items: center; color: var(--navsoft); background: transparent; padding: 0; cursor: default; }
+  .ubtn svg { width: 14px; height: 14px; }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; background: #b0753f; color: #fff; font-size: 10px; font-weight: 600; display: grid; place-items: center; flex-shrink: 0; }
+  .cx-main { flex: 1; min-width: 0; position: relative; padding: 18px 22px; }
+  .ph { height: 9px; border-radius: 5px; background: var(--ph); margin: 9px 0; }
+  .bubble { margin-left: auto; width: 46%; height: 30px; border-radius: 15px; background: var(--ph); margin-top: 18px; }
+  .composer { position: absolute; left: 18px; right: 18px; bottom: 16px; height: 70px; border: 1px solid var(--hair); border-radius: 14px; background: var(--win); }
+  /* 展开侧栏 */
+  .cx-rail.side { width: 260px; align-items: stretch; background: var(--side); }
+  .cx-rail.side .lights { padding: 14px 14px 12px; }
+  .act { display: flex; align-items: center; gap: 9px; padding: 7px 14px; font-size: 13px; color: var(--ink); }
+  .act svg { color: var(--nav); width: 16px; height: 16px; }
+  .shd { font-size: 11.5px; color: var(--ink3); padding: 14px 14px 6px; }
+  .list { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .li { font-size: 13px; padding: 7px 14px; margin: 0 6px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+  .li.on { background: var(--navon); }
+  .foot { display: flex; align-items: center; gap: 9px; padding: 10px 14px 14px; font-size: 12.5px; flex-shrink: 0; }
+  .foot .grow { flex: 1; }
+  .foot .avatar { width: 24px; height: 24px; }
+  .foot .ubtn { width: 22px; height: 22px; }
+
+  /* 试一试 */
+  .ctrl { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; padding: 16px 18px; margin: 8px 0 30px; font-size: 12.5px; color: var(--ink2); background: var(--panel); border: 1px solid var(--rule); border-radius: 14px; }
+  .grp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .grp > .k { color: var(--ink3); margin-right: 2px; white-space: nowrap; }
+  .chipx { border: 1px solid var(--pill); border-radius: 7px; padding: 3px 9px; background: transparent; cursor: pointer; white-space: nowrap; font-size: 12.5px; }
+  .chipx[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .chipx:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  input[type=range] { width: 150px; accent-color: var(--accent); }
+  .hv { font-variant-numeric: tabular-nums; color: var(--ink); min-width: 104px; }
+
+  /* 说明卡、画廊、安装、FAQ */
+  h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -.2px; }
+  section.blk { padding: 26px 0; border-top: 1px solid var(--rule); }
+  .note3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .note3 div { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 16px; font-size: 13px; color: var(--ink2); line-height: 1.6; }
+  .note3 b { display: block; color: var(--ink); font-size: 14.5px; margin-bottom: 4px; }
+  .gallery { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: center; }
+  .styles4 { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 22px; padding: 18px 12px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; }
+  .styles4 figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
+  .styles4 iframe { display: block; width: 64px; height: 380px; border: 0; background: transparent; color-scheme: normal; }
+  .gallery p, .muted { color: var(--ink2); font-size: 13.5px; line-height: 1.7; margin: 0 0 8px; }
+  .steps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 16px; font-size: 13px; line-height: 1.7; color: var(--ink2); }
+  .card h3 { margin: 0 0 8px; font-size: 14.5px; color: var(--ink); }
+  .card ol { margin: 0; padding-left: 20px; }
+  pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  pre { background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 8px; padding: 10px 12px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
+  code { background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 1px 5px; border-radius: 5px; }
+  details { border-bottom: 1px solid var(--rule); padding: 12px 0; }
+  details summary { cursor: pointer; font-size: 14px; color: var(--ink); }
+  details p { color: var(--ink2); font-size: 13px; line-height: 1.7; margin: 8px 0 0; }
+  footer { padding: 26px 0 48px; font-size: 12px; color: var(--ink3); line-height: 1.7; border-top: 1px solid var(--rule); }
+
+  @media (max-width: 1060px) {
+    .hero { grid-template-columns: minmax(0, 1fr); }
+    .hero h1 { margin-top: 8px; }
+  }
+  @media (max-width: 800px) {
+    .wrap { padding: 0 16px; }
+    .bar0 { flex-wrap: wrap; gap: 8px 10px; }
+    .bar0 .sub { display: none; }
+    .hero h1 { font-size: 28px; }
+    .ctrl { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+    .grp { flex-wrap: nowrap; }
+    .note3, .gallery, .steps { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .cx, .cx.reveal [data-sidequota] { transition: none; animation: none; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>ChatGPT Usage Visualizer · 在线体验</h1>
-  <p>右侧窗口运行的是真实组件代码，<b>点击窗口左下角的组件</b>可打开详情卡片；左侧面板可模拟各种额度状态。<a href="https://github.com/ZGSQ-QIANG/chatgpt-usage-visualizer">查看项目与安装方法 →</a></p>
-</header>
-<main>
-  <aside class="panel">
-    <h2>模拟额度状态</h2>
-    <div class="group"><span>图标样式（也可在详情卡片里切换）</span>
-      <div class="seg" id="styles"><button data-v="ring">圆环</button><button data-v="hourglass">沙漏</button><button data-v="coffee">咖啡</button><button data-v="battery">电池</button></div></div>
-    <div class="group"><span>剩余额度</span>
-      <div class="srow"><span>5 小时</span><input type="range" min="0" max="100" value="72" id="a"><b id="av"></b></div>
-      <div class="srow"><span>每周</span><input type="range" min="0" max="100" value="46" id="b"><b id="bv"></b></div></div>
-    <div class="group"><span>距离重置</span>
-      <div class="srow"><span>5 小时</span><input type="range" min="1" max="300" value="242" id="t"><b id="tv"></b></div>
-      <div class="srow"><span>每周</span><input type="range" min="1" max="10080" step="1" value="1692" id="wt"><b id="wtv"></b></div></div>
-    <div class="group"><span>操作</span><div class="seg">
-      <button class="btn" id="use">模拟消耗</button><button class="btn" id="reset5">重置 5 小时</button><button class="btn" id="resetW">重置每周</button></div></div>
-    <div class="group"><span>其他情况</span><div class="checks">
-      <label class="check"><input type="checkbox" id="weekly"> 只有每周额度</label>
-      <label class="check"><input type="checkbox" id="stale"> 数据很久未更新</label></div></div>
-    <div class="group"><span>外观</span><div class="seg" id="theme"><button data-v="light">浅色</button><button data-v="dark">深色</button></div>
-      <div class="seg" id="width"><button data-v="56">较宽侧栏</button><button data-v="36">窄侧栏 36px</button></div></div>
-    <p class="note">沙漏样式下点"模拟消耗"沙流会加强，点"重置"沙漏会翻转；电池样式把重置时间拖到 10 分钟以内会出现充电闪电。</p>
-  </aside>
-  <div class="win" id="win">
-    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
-    <div class="rail" id="rail" style="width:56px">
-      <div class="flex-col"><button class="gauge" aria-label="用量" title="系统用量按钮（示意）"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="color:var(--muted)"><path d="M4.5 16a8 8 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/><circle cx="12" cy="13" r="1.2" fill="currentColor"/></svg></button></div>
-      <div class="avatar">SH</div>
-    </div>
-    <div class="list">
-      <div class="t">最近</div>
-      <div class="row on">重构数据同步模块</div><div class="row">修复登录页样式问题</div><div class="row">编写单元测试</div>
-      <div class="row">整理接口文档</div><div class="row">优化首页加载速度</div><div class="row">排查构建失败原因</div>
-      <div class="row">迁移到新的配置格式</div><div class="row">实现导出功能</div><div class="row">更新依赖版本</div>
-    </div>
-    <div class="chat">
-      <div class="dim">✎ 编辑了 src/sync.js</div>
-      <p>已把轮询逻辑拆成独立模块，前台每 60 秒、后台每 5 分钟同步一次；对话写入新记录时会立即触发一次更新，并在额度重置后自动确认。</p>
-      <div class="dim" style="margin-top:12px">▸ 运行了 npm test</div>
-      <p>全部测试通过。</p>
-      <div class="composer">和 Codex 一起工作</div>
-    </div>
-    <div class="hint" id="hint">点我查看详情、切换样式</div>
-  </div>
+<div class="wrap">
+  <header class="bar0">
+    <span class="mark">SideQuota</span><span class="sub" data-t="tagline"></span>
+    <span class="sp"></span>
+    <span class="pill" role="group" data-t-aria="langGroup"><button type="button" data-lang="zh-CN" lang="zh-CN">中文</button><button type="button" data-lang="en" lang="en">EN</button></span>
+    <span class="pill" role="group" data-t-aria="themeGroup"><button type="button" data-theme="light" data-t="light"></button><button type="button" data-theme="dark" data-t="dark"></button></span>
+    <a class="gh" href="https://github.com/hh-Sunny/sidequota" rel="noopener">GitHub ↗</a>
+  </header>
 
-</main>
+  <main>
+    <div class="hero">
+      <div>
+        <h1 data-t="h1"></h1>
+        <p class="lead" data-t="lead"></p>
+        <div class="cta">
+          <button type="button" class="btn pri" id="copy" data-t="copy"></button>
+          <a class="btn" href="https://github.com/hh-Sunny/sidequota" rel="noopener" data-t="source"></a>
+          <span class="copied" id="copied" role="status" aria-live="polite"></span>
+        </div>
+        <p class="fine" data-t="fine"></p>
+      </div>
+      <div class="stage">
+        <span class="badge" data-t="badge"></span>
+        <span class="pill seg2" role="group" data-t-aria="beforeAfter"><button type="button" data-ba="before" data-t="before"></button><button type="button" data-ba="after" data-t="after"></button></span>
+        <div class="fit" id="fit"><div class="scaler" id="scaler">
+          <div class="cx" id="win" style="height:760px">
+            <nav class="cx-rail" id="rail"></nav>
+            <div class="cx-main" aria-hidden="true">
+              <div class="ph" style="width:38%;height:12px;margin-top:4px"></div><div style="height:26px"></div>
+              <div class="ph" style="width:86%"></div><div class="ph" style="width:74%"></div><div class="ph" style="width:80%"></div><div class="bubble"></div>
+              <div style="height:18px"></div><div class="ph" style="width:64%"></div><div class="ph" style="width:88%"></div><div class="ph" style="width:52%"></div>
+              <div class="composer"></div>
+            </div>
+          </div>
+        </div></div>
+        <p class="cap" data-t="stageCap"></p>
+      </div>
+    </div>
+
+    <div class="ctrl" id="ctrl" role="group" data-t-aria="tryIt">
+      <span class="grp"><span class="k" data-t="scene"></span><span id="scenes" class="grp"></span></span>
+      <span class="grp"><span class="k" data-t="styleK"></span><span id="styles" class="grp"></span></span>
+      <span class="grp"><span class="k" data-t="sidebar"></span><span id="forms" class="grp"></span></span>
+      <span class="grp"><label class="k" for="height" data-t="height"></label><input type="range" id="height" min="480" max="900" step="10" value="760"><span class="hv" id="hv"></span></span>
+      <span class="grp"><button type="button" class="chipx" id="use" data-t="use"></button><button type="button" class="chipx" id="reset" data-t="reset"></button></span>
+    </div>
+
+    <section class="blk">
+      <div class="note3">
+        <div><b data-t="n1t"></b><span data-t="n1"></span></div>
+        <div><b data-t="n2t"></b><span data-t="n2"></span></div>
+        <div><b data-t="n3t"></b><span data-t="n3"></span></div>
+      </div>
+    </section>
+
+    <section class="blk">
+      <h2 data-t="galleryT"></h2>
+      <div class="gallery">
+        <div class="styles4" id="styles4"></div>
+        <div><p data-t="gallery1"></p><p data-t="gallery2"></p></div>
+      </div>
+    </section>
+
+    <section class="blk" id="install">
+      <h2 data-t="installT"></h2>
+      <div class="steps">
+        <div class="card"><h3 data-t="aiT"></h3><p class="muted" data-t="aiP"></p><pre id="prompt"></pre><button type="button" class="btn" id="copy2" data-t="copyShort"></button></div>
+        <div class="card"><h3 data-t="manualT"></h3>
+          <ol><li data-t="m1"></li><li><span data-t="m2"></span><pre>npm install -g sidequota</pre></li><li><span data-t="m3"></span><pre>sidequota install</pre></li></ol>
+          <h3 style="margin-top:12px" data-t="uninstallT"></h3><pre>sidequota uninstall
+npm rm -g sidequota</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="blk">
+      <h2 data-t="faqT"></h2>
+      <details><summary data-t="q1"></summary><p data-t="a1"></p></details>
+      <details><summary data-t="q2"></summary><p data-t="a2"></p></details>
+      <details><summary data-t="q3"></summary><p data-t="a3"></p></details>
+      <details><summary data-t="q4"></summary><p data-t="a4"></p></details>
+      <details><summary data-t="q5"></summary><p data-t="a5"></p></details>
+    </section>
+  </main>
+  <footer data-t="disclaimer"></footer>
+</div>
 
 <script>
-  // 组件配置（与真实安装时注入的配置一致）
-  window.__codexUsageConfig = {
-    mount: { anchorSelectors: ['button[aria-label="用量"]'], levelsUp: 1, position: 'before' },
+  // 演示用配置：与真实安装时后端注入的配置结构一致；语言由页面切换
+  window.__sidequotaConfig = {
+    mount: { anchorSelectors: ['button[aria-label="用量"]', 'button[aria-label="Usage"]'], levelsUp: 1, position: 'before' },
     thresholds: { warnRemainingPercent: 25, dangerRemainingPercent: 10 },
-    staleAfterSec: 600,
-    style: 'ring',
+    staleAfterSec: 600, style: 'ring', timeDisplay: 'countdown', insightsRefreshMs: 30000, version: '1.0.0',
+    // 页面语言：?lang= 优先，否则跟随浏览器；组件与页面保持一致
+    locale: (() => { const q = new URLSearchParams(location.search).get('lang') || navigator.language || ''; return /^zh/i.test(q) ? 'zh-CN' : 'en'; })(),
   };
+  try { localStorage.removeItem('sidequota:lang'); } catch {}
 </script>
+<script src="../src/widgetStrings.js"></script>
+<script src="../src/insightsView.js"></script>
 <script src="../src/widget.js"></script>
 <script>
+(() => {
+  const S = window.__sidequotaStrings;
   const $ = (id) => document.getElementById(id);
-  const STYLE_KEY = 'chatgpt-usage-visualizer:style';
-  let weeklyReset = Date.now() / 1000 + $('wt').value * 60;
-  let fiveReset = Date.now() / 1000 + $('t').value * 60;
+  const REPO = 'https://github.com/hh-Sunny/sidequota';
 
+  // ───── 页面文案（组件文案来自共享的 window.__sidequotaStrings） ─────
+  const PAGE = {
+    'zh-CN': {
+      tagline: 'Codex 侧栏额度看板', langGroup: '语言', themeGroup: '外观', light: '浅色', dark: '深色',
+      h1: '把 Codex 侧栏的空白，变成额度看板',
+      lead: '5 小时与每周额度、重置倒计时、今日 Token——就放在你本来就会看的地方。数据只在本机处理。',
+      copy: '复制安装指令（交给 AI 助手）', copyShort: '复制', copied: '已复制', source: '查看源码',
+      fine: '非官方工具，与 OpenAI 无关 · macOS · 需要 Node.js 22+',
+      badge: '模拟数据', beforeAfter: '安装前后对比', before: '安装前', after: '安装后',
+      stageCap: '右侧窗口运行的是真实组件代码：点击额度块打开详情卡片，悬停查看提示，⚙ 里可以切换样式和语言。',
+      tryIt: '试一试', scene: '场景', styleK: '样式', sidebar: '侧栏', height: '窗口高度',
+      use: '模拟消耗', reset: '重置 5 小时', rail: '图标栏 52px', side: '展开 260px',
+      tier: (h, t) => `${h}px · ${t}`, tierName: { L: 'L 完整', M: 'M 标准', S: 'S 紧凑', XS: 'XS 单点', P: 'P 状态条', H: '已隐藏', full: '详细', compact: '紧凑', min: '极简' },
+      scenes: { normal: '正常', warn: '告急', usedUp: '已用完', resetting: '重置中', failed: '同步失败', stale: '数据过期', weekly: '只有每周额度' },
+      n1t: '一眼可读', n1: '剩余百分比是第一信息，倒计时第二；颜色只表达“是否需要注意”。圆环上的细刻度是节奏标记：填充越过刻度说明有余量。',
+      n2t: '不打扰', n2: '没有弹窗和通知，侧栏按分钟更新；告急只换色并轻微脉冲一次。空间不够时自动逐级收起，不挤压原生按钮。',
+      n3t: '只在本机', n3: '不上传任何数据，不读取凭证；用量统计读的是本机已有的会话日志。',
+      galleryT: '四种图标样式', galleryFrame: (s) => `${s}样式预览（真实组件，每周额度处于告急）`,
+      gallery1: '圆环、沙漏、咖啡、电池四种样式，在详情卡片的 ⚙ 设置里切换。所有样式都同时显示百分比文字，并按“告急 / 危险 / 过期”着色；左边的预览运行的也是真实组件，每周额度处于告急。',
+      gallery2: '默认的圆环样式完全静止；其他样式的动画幅度小、只在额度变化时出现，并遵从系统的“减少动态效果”。',
+      installT: '安装', aiT: '交给 AI 助手（推荐）', aiP: '把下面这段话发给你常用的 AI 编程助手，它会按仓库里的 AGENTS.md 完成安装：',
+      prompt: `请帮我安装 SideQuota（Codex 侧栏额度看板）：阅读 ${REPO} 仓库中的 AGENTS.md，严格按照其中的步骤在我的 Mac 上安装，过程中不要读取任何凭证文件。`,
+      manualT: '手动安装', m1: '准备 Node.js 22 或更高版本。', m2: '安装命令行工具：', m3: '生成启动器，之后从程序坞打开 Codex：',
+      uninstallT: '卸载',
+      faqT: '常见问题',
+      q1: '会修改 Codex 吗？', a1: '不修改应用本体。SideQuota 生成一个启动器，以本机调试模式打开 Codex，再把侧栏组件注入页面；卸载后程序坞恢复原样。',
+      q2: '数据会上传吗？', a2: '不会。额度来自本机的 codex app-server，用量统计读取本机已有的会话日志；SideQuota 不做任何上报，也不读取凭证。',
+      q3: '为什么侧栏有时只剩一个圆点或色条？', a3: '组件会测量图标栏里的空白高度，空间不够时按“完整 → 标准 → 紧凑 → 单点 → 状态条”逐级收起，保证不出现滚动条、不挤压原生按钮。上面的“窗口高度”滑杆可以直接看到这个过程。',
+      q4: '有什么安全上的注意事项？', a4: '调试端口开启期间，本机上的其他程序也能连接它并在 Codex 窗口里执行脚本。共享电脑或受管设备上不建议使用；想临时关闭，从“应用程序”文件夹直接打开原应用即可。',
+      q5: '支持哪些语言？', a5: '界面支持简体中文和英文，默认跟随 Codex 的界面语言，也可以在设置里固定。',
+      disclaimer: 'SideQuota 是独立的开源项目（MIT），与 OpenAI 无关，也未获其认可；“Codex”是其各自所有者的商标，此处仅作描述性使用。本页窗口为简化模拟，所有数字均为模拟数据。',
+    },
+    en: {
+      tagline: 'Usage dashboard for the Codex sidebar', langGroup: 'Language', themeGroup: 'Appearance', light: 'Light', dark: 'Dark',
+      h1: 'Turn the empty space in Codex’s sidebar into a usage dashboard',
+      lead: '5-hour and weekly limits, reset countdowns and today’s tokens — right where you already look. Data stays on your Mac.',
+      copy: 'Copy install prompt (for your AI assistant)', copyShort: 'Copy', copied: 'Copied', source: 'View source',
+      fine: 'Unofficial tool, not affiliated with OpenAI · macOS · Requires Node.js 22+',
+      badge: 'Sample data', beforeAfter: 'Before and after', before: 'Before', after: 'After',
+      stageCap: 'The window runs the real widget code: click a limit to open the details card, hover for a tooltip, and use ⚙ to change style and language.',
+      tryIt: 'Try it', scene: 'Scenario', styleK: 'Style', sidebar: 'Sidebar', height: 'Window height',
+      use: 'Use some', reset: 'Reset 5-hour', rail: 'Icon rail 52px', side: 'Expanded 260px',
+      tier: (h, t) => `${h}px · ${t}`, tierName: { L: 'L full', M: 'M standard', S: 'S compact', XS: 'XS single', P: 'P status bar', H: 'hidden', full: 'Detailed', compact: 'Compact', min: 'Minimal' },
+      scenes: { normal: 'Normal', warn: 'Low', usedUp: 'Used up', resetting: 'Resetting', failed: 'Sync failed', stale: 'Stale data', weekly: 'Weekly only' },
+      n1t: 'Readable at a glance', n1: 'Percent left comes first, the countdown second; color only means “needs attention”. The thin tick on the ring is a pace marker: fill past the tick means you have room.',
+      n2t: 'Stays out of the way', n2: 'No pop-ups or notifications, and the sidebar updates once a minute. Low limits just change color and pulse once. When space runs short it steps down instead of pushing native buttons.',
+      n3t: 'Local only', n3: 'Nothing is uploaded and no credentials are read; usage stats come from session logs already on your Mac.',
+      galleryT: 'Four icon styles', galleryFrame: (s) => `${s} style preview (the real widget, weekly limit running low)`,
+      gallery1: 'Ring, hourglass, coffee and battery — switch them under ⚙ in the details card. Every style also shows the percentage as text and is colored for low, critical and stale states. The previews run the real widget, with the weekly limit running low.',
+      gallery2: 'The default ring is completely still. The other styles animate briefly only when usage changes, and respect Reduce Motion.',
+      installT: 'Install', aiT: 'Ask your AI assistant (recommended)', aiP: 'Send this to your AI coding assistant; it follows AGENTS.md in the repository:',
+      prompt: `Please install SideQuota (a usage dashboard for the Codex sidebar) on my Mac: read AGENTS.md in ${REPO} and follow its steps exactly. Do not read any credential files.`,
+      manualT: 'Manual install', m1: 'Install Node.js 22 or later.', m2: 'Install the command-line tool:', m3: 'Create the launcher, then open Codex from the Dock:',
+      uninstallT: 'Uninstall',
+      faqT: 'FAQ',
+      q1: 'Does it modify Codex?', a1: 'No. SideQuota creates a launcher that opens Codex in local debugging mode and injects the sidebar widget into the page. Uninstalling restores your Dock.',
+      q2: 'Is any data uploaded?', a2: 'No. Limits come from the local codex app-server and usage stats from session logs already on your Mac. SideQuota sends nothing anywhere and never reads credentials.',
+      q3: 'Why does the sidebar sometimes show just a dot or a bar?', a3: 'The widget measures the empty space in the icon rail and steps down — full, standard, compact, single, status bar — so the sidebar never scrolls and native buttons stay put. Drag the window height slider above to watch it.',
+      q4: 'Anything to know about security?', a4: 'While the debugging port is open, other programs on this Mac can connect to it and run scripts in the Codex window. Avoid shared or managed computers; to turn it off for a while, open the original app from Applications.',
+      q5: 'Which languages are supported?', a5: 'Simplified Chinese and English. It follows Codex’s interface language by default, and you can pick one in Settings.',
+      disclaimer: 'SideQuota is an independent open-source project (MIT), not affiliated with or endorsed by OpenAI. “Codex” is a trademark of its respective owner and is used here descriptively. The window on this page is a simplified mock-up and all numbers are sample data.',
+    },
+  };
+
+  // ───── 语言与主题 ─────
+  const params = new URLSearchParams(location.search);
+  let lang = 'zh-CN';
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  let form = 'rail', ba = 'after', scene = 'normal';
+  const P = () => PAGE[lang];
+  const C = () => S.create(lang);
+
+  function applyPage() {
+    document.documentElement.lang = lang;
+    document.title = lang === 'en' ? 'SideQuota — Usage dashboard for the Codex sidebar' : 'SideQuota — Codex 侧栏额度看板';
+    document.querySelectorAll('[data-t]').forEach((e) => { const v = P()[e.dataset.t]; if (typeof v === 'string') e.textContent = v; });
+    document.querySelectorAll('[data-t-aria]').forEach((e) => e.setAttribute('aria-label', P()[e.dataset.tAria]));
+    $('prompt').textContent = P().prompt;
+    document.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+    document.querySelectorAll('[data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+    document.querySelectorAll('[data-ba]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ba === ba)));
+    chips($('scenes'), Object.keys(P().scenes), scene, (k) => P().scenes[k], setScene);
+    chips($('styles'), ['ring', 'hourglass', 'coffee', 'battery'], currentStyle(), (k) => C().t(`style.${k}`), setStyle);
+    chips($('forms'), ['rail', 'side'], form, (k) => P()[k], setForm);
+    buildGallery();
+    tierReadout();
+  }
+  // 样式画廊：每种样式一个独立的小页面（gallery.html）运行真实组件；只做展示，不可交互
+  let gallerySig = '';
+  function buildGallery() {
+    const sig = `${lang}|${theme}`;
+    if (sig === gallerySig) return;
+    gallerySig = sig;
+    $('styles4').replaceChildren(...['ring', 'hourglass', 'coffee', 'battery'].map((k) => {
+      const name = C().t(`style.${k}`);
+      const frame = document.createElement('iframe');
+      frame.src = `gallery.html?style=${k}&lang=${encodeURIComponent(lang)}&theme=${theme}`;
+      frame.title = P().galleryFrame(name);
+      frame.loading = 'lazy';
+      frame.inert = true;
+      frame.setAttribute('tabindex', '-1');
+      const fig = document.createElement('figure');
+      const cap = document.createElement('figcaption');
+      cap.textContent = name;
+      fig.append(frame, cap);
+      return fig;
+    }));
+  }
+  function chips(box, keys, current, label, onPick) {
+    box.replaceChildren(...keys.map((k) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chipx'; b.textContent = label(k);
+      b.setAttribute('aria-pressed', String(k === current));
+      b.addEventListener('click', () => onPick(k));
+      return b;
+    }));
+  }
+  function setTheme(v) { theme = v; document.body.classList.toggle('dark', v === 'dark'); applyPage(); }
+  function setLang(v) {
+    lang = v;
+    const url = new URL(location.href); url.searchParams.set('lang', v); history.replaceState(null, '', url);
+    try { localStorage.removeItem('sidequota:lang'); } catch {}
+    window.__sidequotaConfig.locale = v;
+    applyPage(); buildRail(); reloadWidget();
+  }
+
+  // ───── 模拟的 Codex 侧栏（导航图标为通用占位，不使用任何第三方标志） ─────
+  const NAV = [
+    '<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z"/>',
+    '<rect x="4" y="7" width="11" height="14" rx="2"/><path d="M8 3.5h9.5A2.5 2.5 0 0 1 20 6v11"/>',
+    '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+    '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+    '<circle cx="6" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18" cy="12" r="1.2" fill="currentColor"/>',
+    null,
+    '<circle cx="7" cy="5.5" r="2"/><circle cx="7" cy="18.5" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 7.5v9M17 10c0 4-10 2.5-10 6.5"/>',
+    '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5H10l2 2.5h6.5a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    '<rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/>',
+    '<path d="M12 3.5 19.5 7.7v8.6L12 20.5 4.5 16.3V7.7z"/><path d="M4.5 7.7 12 12l7.5-4.3M12 12v8.5"/>',
+  ];
+  const svgI = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const GAUGE = svgI('<path d="M4.5 16a8 8 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/>');
+  const CONV = {
+    'zh-CN': ['重构数据同步模块', '修复登录页样式问题', '编写单元测试', '整理接口文档', '优化首页加载速度', '排查构建失败原因', '迁移到新的配置格式', '实现导出功能', '更新依赖版本', '调整日志格式', '补充错误处理', '清理过期脚本', '升级打包配置', '重写缓存策略', '补充接口示例'],
+    en: ['Refactor sync module', 'Fix login page styles', 'Write unit tests', 'Tidy API docs', 'Speed up first load', 'Investigate build failure', 'Migrate config format', 'Add export', 'Bump dependencies', 'Adjust log format', 'Handle errors', 'Remove old scripts', 'Upgrade bundler', 'Rewrite cache policy', 'Add API examples'],
+  };
+  function buildRail() {
+    const rail = $('rail');
+    const usage = lang === 'en' ? 'Usage' : '用量';
+    rail.className = form === 'side' ? 'cx-rail side' : 'cx-rail';
+    if (form === 'side') {
+      rail.innerHTML = `<div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="act">${svgI('<path d="M12 5v14M5 12h14"/>')}<span></span></div><div class="act">${svgI('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>')}<span></span></div>
+        <div class="shd"></div><div class="list"></div>
+        <div class="foot"><span class="avatar">AB</span><span class="grow"></span><button type="button" class="ubtn" tabindex="-1">${GAUGE}</button></div>`;
+      const [a1, a2] = rail.querySelectorAll('.act span');
+      a1.textContent = lang === 'en' ? 'New chat' : '新对话';
+      a2.textContent = lang === 'en' ? 'Search' : '搜索';
+      rail.querySelector('.shd').textContent = lang === 'en' ? 'Recent' : '最近';
+      rail.querySelector('.grow').textContent = lang === 'en' ? 'Sample user' : '示例用户';
+      rail.querySelector('.list').replaceChildren(...CONV[lang].map((c, k) => { const d = document.createElement('div'); d.className = `li${k === 0 ? ' on' : ''}`; d.textContent = c; return d; }));
+    } else {
+      rail.innerHTML = `<div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="nav" aria-hidden="true">${NAV.map((p, k) => (p === null ? '<i class="nsep"></i>' : `<span class="ni${k === 0 ? ' on' : ''}">${svgI(p)}</span>`)).join('')}</div>
+        <div class="spacer"></div>
+        <div class="bottom"><button type="button" class="ubtn" tabindex="-1">${GAUGE}</button><span class="avatar" aria-hidden="true">AB</span></div>`;
+    }
+    rail.querySelector('.ubtn').setAttribute('aria-label', usage);
+    rail.querySelector('.ubtn').title = lang === 'en' ? 'Native Usage button (mock)' : '原生用量按钮（示意）';
+  }
+
+  // ───── 模拟数据 ─────
+  const t0 = Date.now() / 1000;
+  let used5 = 28, usedW = 54, reset5 = t0 + 2 * 3600 + 10 * 60, resetW = t0 + 28 * 3600 + 11 * 60;
+  const day = (offset) => { const d = new Date(Date.now() + offset * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const DAILY = Array.from({ length: 90 }, (_, k) => { const i = 89 - k; return { date: day(-i), totalTokens: i === 0 ? 1210000 : Math.round(380000 + 900000 * Math.abs(Math.sin(i * 1.7)) * (i % 7 === 5 || i % 7 === 6 ? .35 : 1)) }; });
+  const sum = (list) => list.reduce((s, d) => s + d.totalTokens, 0);
+  function range(n) {
+    const daily = DAILY.slice(-n), total = sum(daily);
+    const models = [{ name: 'model-alpha', share: .56 }, { name: 'model-beta', share: .27 }, { name: 'model-gamma', share: .12 }, { name: 'model-delta', share: .015 }]
+      .map((m) => ({ name: m.name, totalTokens: Math.round(total * m.share), inputTokens: Math.round(total * m.share * .8), cachedInputTokens: Math.round(total * m.share * .5), outputTokens: Math.round(total * m.share * .2), estimatedUsd: null }));
+    return { start: daily[0].date, end: daily.at(-1).date, daily, models,
+      totals: { totalTokens: total, inputTokens: Math.round(total * .8), cachedInputTokens: Math.round(total * .5), outputTokens: Math.round(total * .2), unknownModelTokens: Math.round(total * .035), unpricedTokens: total, estimatedUsd: null } };
+  }
+  let scannedAt = Date.now();
+  const insights = () => ({ status: 'ready', scannedAt, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, coverage: { partial: false },
+    ranges: { day: range(1), week: range(7), month: range(30), all: range(90) }, error: null });
   function payload() {
-    const now = Date.now();
-    const wins = [];
-    if (!$('weekly').checked) wins.push({ label: '5 小时', usedPercent: 100 - +$('a').value, windowMinutes: 300, resetsAt: fiveReset });
-    wins.push({ label: '每周', usedPercent: 100 - +$('b').value, windowMinutes: 10080, resetsAt: weeklyReset });
-    return { windows: wins, syncedAt: $('stale').checked ? now - 25 * 60000 : now - 8000, source: 'app-server', error: null };
+    const now = Date.now(), s = now / 1000;
+    const w5 = { label: '5 小时', usedPercent: used5, windowMinutes: 300, resetsAt: reset5 };
+    const ww = { label: '每周', usedPercent: usedW, windowMinutes: 10080, resetsAt: resetW };
+    let windows = [w5, ww], syncedAt = now - 8000, error = null;
+    if (scene === 'warn') { w5.usedPercent = 92; ww.usedPercent = 78; w5.resetsAt = s + 3 * 3600 + 5 * 60; }
+    if (scene === 'usedUp') { w5.usedPercent = 100; w5.resetsAt = s + 72 * 60; ww.usedPercent = 69; }
+    if (scene === 'resetting') { w5.resetsAt = s - 2; w5.usedPercent = 96; }
+    if (scene === 'failed') { syncedAt = now - 3 * 60000; error = 'Sample sync error'; }
+    if (scene === 'stale') syncedAt = now - 25 * 60000;
+    if (scene === 'weekly') windows = [ww];
+    return { windows, syncedAt, source: 'app-server', error, insights: insights() };
   }
-  function push() {
-    $('av').textContent = $('a').value + '%';
-    $('bv').textContent = $('b').value + '%';
-    const m = +$('t').value;
-    $('tv').textContent = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-    const wm = +$('wt').value, d = Math.floor(wm / 1440), h = Math.floor((wm % 1440) / 60);
-    $('wtv').textContent = d ? `${d}天${h}时` : `${h}:${String(wm % 60).padStart(2, '0')}`;
-    if (window.__codexUsageCountdown) window.__codexUsageCountdown.update(payload());
+  function push() { if (window.__sidequota) window.__sidequota.update(payload()); setTimeout(tierReadout, 50); }
+  // 组件通过这两个绑定请求刷新；演示页里用本地模拟代替后端
+  window.__sidequotaRefresh = () => { setTimeout(() => { if (scene === 'failed') scene = 'normal'; applyPage(); push(); }, 600); };
+  window.__sidequotaInsights = () => {
+    if (window.__sidequota) window.__sidequota.update({ ...payload(), insights: { ...insights(), status: 'loading' } });
+    setTimeout(() => { scannedAt = Date.now(); push(); }, 500);
+  };
+
+  // ───── 控制带 ─────
+  function setScene(k) { scene = k; if (k === 'normal') { used5 = 28; usedW = 54; reset5 = Date.now() / 1000 + 2 * 3600 + 10 * 60; } applyPage(); push(); }
+  function currentStyle() { try { const v = localStorage.getItem('sidequota:style'); if (['ring', 'hourglass', 'coffee', 'battery'].includes(v)) return v; } catch {} return window.__sidequotaConfig.style; }
+  function setStyle(k) {
+    try { localStorage.setItem('sidequota:style', k); } catch {}
+    window.__sidequotaConfig.style = k;
+    applyPage(); reloadWidget();
   }
-  function setStyle(v) {
-    try { localStorage.setItem(STYLE_KEY, v); } catch {}
-    window.__codexUsageConfig.style = v;
-    // 重新挂载组件以应用样式
-    if (window.__codexUsageCountdown) window.__codexUsageCountdown.destroy();
+  function setForm(k) { form = k; buildRail(); applyPage(); setTimeout(() => { push(); tierReadout(); }, 60); }
+  let reloads = 0;
+  function reloadWidget() {
     const s = document.createElement('script');
-    s.src = '../src/widget.js?' + Date.now();
-    s.onload = () => { push(); markStyle(); };
-    document.body.appendChild(s);
+    s.src = `../src/widget.js?r=${++reloads}`;
+    s.onload = () => { push(); s.remove(); };
+    document.body.append(s);
   }
-  function markStyle() {
-    let cur = 'ring';
-    try { cur = localStorage.getItem(STYLE_KEY) || 'ring'; } catch {}
-    document.querySelectorAll('#styles button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
+  function tierReadout() {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const dock = document.querySelector('[data-sidequota]')?.shadowRoot?.querySelector('.dock');
+      const tier = dock?.dataset.tier || 'H';
+      $('hv').textContent = P().tier($('height').value, P().tierName[tier] || tier);
+    }));
   }
+  $('height').addEventListener('input', () => { $('win').style.height = `${$('height').value}px`; fit(); tierReadout(); setTimeout(tierReadout, 200); });
+  $('use').addEventListener('click', () => { if (scene !== 'normal' && scene !== 'weekly') setScene('normal'); used5 = Math.min(100, used5 + 8); usedW = Math.min(100, usedW + 3); push(); });
+  $('reset').addEventListener('click', () => { used5 = 0; reset5 = Date.now() / 1000 + 5 * 3600; if (scene === 'usedUp' || scene === 'resetting' || scene === 'warn') scene = 'normal'; applyPage(); push(); });
+  document.querySelectorAll('[data-lang]').forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+  document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.theme)));
+  function setBA(v, animate) {
+    ba = v;
+    $('win').classList.toggle('before', v === 'before');
+    $('win').classList.toggle('reveal', !!(v === 'after' && animate)); // undefined would mean "toggle"
+    applyPage();
+  }
+  document.querySelectorAll('[data-ba]').forEach((b) => b.addEventListener('click', () => setBA(b.dataset.ba, true)));
+  // 组件设置页里改了样式时，同步控制带
+  document.addEventListener('click', () => setTimeout(() => chips($('styles'), ['ring', 'hourglass', 'coffee', 'battery'], currentStyle(), (k) => C().t(`style.${k}`), setStyle), 60), true);
 
-  ['a', 'b'].forEach((id) => $(id).addEventListener('input', push));
-  $('t').addEventListener('input', () => { fiveReset = Date.now() / 1000 + $('t').value * 60; push(); });
-  $('weekly').addEventListener('change', push);
-  $('stale').addEventListener('change', push);
-  $('use').addEventListener('click', () => {
-    $('a').value = Math.max(0, $('a').value - 8);
-    $('b').value = Math.max(0, $('b').value - 3);
-    push();
-  });
-  $('wt').addEventListener('input', () => { weeklyReset = Date.now() / 1000 + $('wt').value * 60; push(); });
-  $('reset5').addEventListener('click', () => {
-    $('a').value = 100; $('t').value = 300;
-    fiveReset = Date.now() / 1000 + 300 * 60;
-    push();
-  });
-  $('resetW').addEventListener('click', () => {
-    $('b').value = 100; $('wt').value = 10080;
-    weeklyReset = Date.now() / 1000 + 10080 * 60;
-    push();
-  });
-  document.querySelectorAll('#styles button').forEach((b) => b.addEventListener('click', () => setStyle(b.dataset.v)));
-  function setTheme(v) {
-    document.body.classList.toggle('dark', v === 'dark');
-    document.querySelectorAll('#theme button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); } catch {
+      const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select(); try { document.execCommand('copy'); } catch {} ta.remove();
+    }
+    $('copied').textContent = P().copied;
+    setTimeout(() => { $('copied').textContent = ''; }, 2000);
   }
-  document.querySelectorAll('#theme button').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.v)));
-  document.querySelectorAll('#width button').forEach((b) => b.addEventListener('click', () => {
-    $('rail').style.width = b.dataset.v + 'px';
-    document.querySelectorAll('#width button').forEach((x) => x.classList.toggle('on', x === b));
-  }));
-  // 组件里切换样式时，同步右侧按钮状态
-  document.addEventListener('click', () => setTimeout(markStyle, 50), true);
-  document.addEventListener('click', () => { $('hint').style.opacity = 0; }, { once: true, capture: true });
+  $('copy').addEventListener('click', () => copy(P().prompt));
+  $('copy2').addEventListener('click', () => copy(P().prompt));
 
-  setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  document.querySelector('#width button').classList.add('on');
-  markStyle();
+  // 窄屏：窗口模型整体缩放以适配宽度（组件按缩放比换算测量结果）
+  function fit() {
+    const avail = $('fit').clientWidth, w = 540, h = $('win').offsetHeight;
+    const k = Math.min(1, avail / w);
+    $('scaler').style.transform = k < 1 ? `scale(${k})` : '';
+    $('fit').style.height = k < 1 ? `${Math.ceil(h * k)}px` : '';
+  }
+  addEventListener('resize', fit);
+
+  lang = window.__sidequotaConfig.locale;
+  if (params.get('theme') === 'dark' || params.get('theme') === 'light') theme = params.get('theme');
+  if (params.get('form') === 'side') form = 'side';
+  if (params.get('scene') && PAGE[lang].scenes[params.get('scene')]) scene = params.get('scene');
+  if (params.get('h')) $('height').value = params.get('h');
+  $('win').style.height = `${$('height').value}px`;
+  document.body.classList.toggle('dark', theme === 'dark');
+  buildRail();
+  applyPage();
+  fit();
   push();
-  setInterval(() => { if ($('stale').checked) push(); }, 30000);
+  setInterval(push, 30000); // 模拟后端每 30 秒的心跳推送
+
+  // 首次进入自动播放一次：空白侧栏 → 组件淡入
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let seen = false;
+  try { seen = sessionStorage.getItem('sidequota-demo-intro') === '1'; sessionStorage.setItem('sidequota-demo-intro', '1'); } catch {}
+  if (!reduce && !seen && !params.has('static')) { setBA('before'); setTimeout(() => setBA('after', true), 1400); }
+  else setBA('after');
+})();
 </script>
 </body>
 </html>

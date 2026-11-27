@@ -1,6 +1,13 @@
-// 浏览器端本地快照视图；动态名称只通过 textContent 写入。
-window.__codexUsageCreateInsights = (() => {
-  const exact = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n.toLocaleString('zh-CN', { maximumFractionDigits: 0 }) : '—';
+// SideQuota 用量统计视图（浏览器端，渲染本机快照）。所有动态文本（模型名、日期、译文）只通过 textContent 写入。
+window.__sidequotaCreateInsights = (() => {
+  const strings = () => window.__sidequotaStrings;
+  // 没有文案表时（例如单独加载本文件）退回到按键名显示，不影响纯函数
+  const fallbackI18n = () => {
+    const S = strings();
+    if (S && typeof S.create === 'function') return S.create('zh-CN');
+    const t = (k) => k;
+    return { locale: 'zh-CN', t, parts: (k) => [k], fmt: { tokens: (n) => String(n), exact: (n) => String(n), month: (m) => `${m}月`, clockSeconds: (ms) => new Date(ms).toTimeString().slice(0, 8), dateTime: (ms) => new Date(ms).toString() } };
+  };
   const formatTokens = (n) => {
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '—';
     return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
@@ -26,38 +33,68 @@ window.__codexUsageCreateInsights = (() => {
       const level = outside ? 'outside' : value === null ? 'unknown' : value === 0 ? 0 : Math.min(4, Math.ceil(value / max * 4));
       cells.push({ date, value, level, outside });
       if (!outside && date.slice(0, 7) !== priorMonth) {
-        const column = Math.floor(i / 7);
-        if (!months.length || column - months.at(-1).column >= 2) months.push({ label: `${Number(date.slice(5, 7))}月`, column });
+        const column = Math.floor(i / 7), month = Number(date.slice(5, 7));
+        // 标签之间至少隔 2 列；起始月份只露出几天时让位给下一个月（例如 08-30 开始时显示"9月"而不是"8月"）
+        if (!months.length || column - months.at(-1).column >= 2) months.push({ label: `${month}月`, month, column });
+        else if (months.length === 1) months[0] = { label: `${month}月`, month, column };
         priorMonth = date.slice(0, 7);
       }
     }
     return { cells, months, weeks, start, end };
   };
-  const money = (n) => typeof n === 'number' && Number.isFinite(n) ? `$${n.toFixed(n < 1 ? 4 : 2)}` : '未定价';
   const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-  const create = (container, { onRequest = () => {}, onResize = () => {}, refreshMs = 30000 } = {}) => {
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const refreshIcon = () => {
+    const svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    for (const d of ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4.5V11h-6.5']) { const p = document.createElementNS(SVGNS, 'path'); p.setAttribute('d', d); svg.append(p); }
+    return svg;
+  };
+  const PERIODS = ['day', 'week', 'month', 'all'];
+
+  const create = (container, { onRequest = () => {}, onResize = () => {}, refreshMs = 30000, i18n = null } = {}) => {
     const interval = Number.isFinite(refreshMs) && refreshMs >= 30000 && refreshMs <= 2147483647 ? refreshMs : 30000;
-    const cadence = `${Math.round(interval / 1000)}秒`;
+    let L = i18n || fallbackI18n();
     let snapshot = null, lastGood = null, signature = null, period = 'week', active = false, timer = null, destroyed = false;
-    const periods = { day: '今天', week: '近7天', month: '近30天', all: '全部' };
     container.innerHTML = `<style>
-      .insights-pane{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}.iu-content{min-height:0;overflow:auto;flex:0 1 auto}.iu-periods,.iu-meta,.iu-announcement,.iu-footer{flex-shrink:0}
-      .iu-periods{display:flex;gap:4px;margin-bottom:6px}.iu-periods button,.iu-refresh{font:inherit;font-size:11px;border:1px solid var(--cardborder);border-radius:6px;background:transparent;color:var(--fg);padding:4px 7px;cursor:pointer}.iu-periods button{flex:1;padding:4px 0}.iu-periods .selected{border-color:var(--ok);color:var(--ok);background:var(--btnhover)}
-      .iu-meta,.iu-price,.iu-quality,.iu-footer{font-size:10px;line-height:1.45;color:var(--muted)}.iu-meta{margin-bottom:5px}.iu-announcement{font-size:10px;color:var(--warn);line-height:1.4}.iu-announcement:empty{display:none}.iu-status{font-size:12px;color:var(--muted);padding:16px 0;line-height:1.5}
-      .iu-summary{display:flex;align-items:baseline;gap:7px;margin:2px 0 1px}.iu-summary strong{font-size:27px;line-height:1.15;font-weight:650;font-variant-numeric:tabular-nums}.iu-summary span{font-size:11px;color:var(--muted)}.iu-price{min-height:14px}
-      .iu-chart{display:flex;align-items:flex-end;height:40px;gap:3px;margin:10px 0 3px}.iu-chart i{display:block;flex:1;min-width:1px;background:var(--ok);border-radius:2px 2px 0 0}.iu-chart-caption{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px;margin-bottom:10px}
-      .iu-heat-months{display:grid;grid-auto-columns:var(--iu-cell,8px);grid-auto-flow:column;gap:2px;height:10px;font-size:8px;color:var(--muted);margin-top:5px}.iu-heat-months span{white-space:nowrap}.iu-heatmap{display:grid;grid-template-rows:repeat(7,var(--iu-cell,8px));grid-auto-columns:var(--iu-cell,8px);grid-auto-flow:column;gap:var(--iu-gap,2px);margin:4px 0}.iu-heatmap[data-month]{grid-template-columns:repeat(7,var(--iu-cell,14px));grid-template-rows:none;grid-auto-rows:var(--iu-cell,14px);grid-auto-flow:row}.iu-cell{width:var(--iu-cell,8px);height:var(--iu-cell,8px);border-radius:2px;background:var(--track);display:block}.iu-cell[data-outside]{visibility:hidden}.iu-cell[data-level="1"]{background:color-mix(in srgb,var(--ok) 25%,var(--card))}.iu-cell[data-level="2"]{background:color-mix(in srgb,var(--ok) 45%,var(--card))}.iu-cell[data-level="3"]{background:color-mix(in srgb,var(--ok) 70%,var(--card))}.iu-cell[data-level="4"]{background:var(--ok)}.iu-cell[data-level="unknown"]{background:repeating-linear-gradient(135deg,var(--card) 0 2px,var(--track) 2px 4px);outline:1px solid var(--line);outline-offset:-1px}.iu-heat-caption{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;font-size:9px;color:var(--muted);margin-bottom:5px}.iu-heat-legend{display:flex;gap:3px;align-items:center;white-space:nowrap}.iu-heat-legend .iu-cell{width:7px;height:7px}.iu-remaining{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}.iu-unassigned{font-size:10px;color:var(--muted);margin:3px 0;cursor:help}.iu-unassigned strong{color:var(--fg);font-weight:600}
-      .iu-models-title{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--muted);margin-bottom:2px}.iu-row{padding:4px 0}.iu-row-head{display:flex;justify-content:space-between;gap:9px;font-size:11px}.iu-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.iu-count{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}.iu-track{height:3px;border-radius:2px;background:var(--track);margin-top:3px;overflow:hidden}.iu-fill{display:block;height:100%;background:var(--ok)}.iu-other{font-size:10px;color:var(--muted);margin:3px 0}
-      .iu-quality{margin-top:6px}.iu-footer{display:flex;justify-content:space-between;gap:6px;align-items:center;border-top:1px solid var(--line);padding-top:6px;margin-top:6px}.iu-refresh:disabled{opacity:.5;cursor:default}
-    </style><div class="iu-periods" role="group" aria-label="统计周期"></div><div class="iu-meta">本机日志 · 尚未扫描</div><div class="iu-announcement" role="status" aria-live="polite"></div><div class="iu-content"></div><div class="iu-footer"><span class="iu-cadence"></span><button type="button" class="iu-refresh">刷新</button></div>`;
+      .insights-pane{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}.iu-content{min-height:0;overflow:auto;flex:0 1 auto}.iu-periods,.iu-announcement,.iu-footer{flex-shrink:0}
+      .iu-periods{display:flex;gap:3px;margin-bottom:8px;padding:3px;background:var(--chip);border-radius:9px}.iu-periods button{flex:1;font:inherit;font-size:11px;line-height:16px;border:0;border-radius:6px;background:transparent;color:var(--muted);padding:4px 0;cursor:pointer;white-space:nowrap}.iu-periods button[aria-checked="true"]{background:var(--card);color:var(--fg);font-weight:500;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+      .iu-meta,.iu-price,.iu-quality{font-size:11px;line-height:1.45;color:var(--muted)}.iu-announcement{font-size:11px;color:var(--warn-text);line-height:1.4;margin-bottom:4px}.iu-announcement:empty{display:none}.iu-status{font-size:12px;color:var(--muted);padding:16px 0;line-height:1.5}
+      .iu-summary{display:flex;align-items:baseline;gap:6px;margin:2px 0 1px}.iu-summary strong{font-size:26px;line-height:1.15;font-weight:650;font-variant-numeric:tabular-nums}.iu-summary span{font-size:11px;color:var(--muted)}.iu-price{min-height:16px}
+      .iu-chart{display:flex;align-items:flex-end;height:42px;gap:4px;margin:10px 0 3px}.iu-chart i{display:block;flex:1;min-width:1px;background:var(--ok);border-radius:2px 2px 0 0;opacity:.55}.iu-chart i[data-today]{opacity:1}.iu-chart-caption{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:10px;line-height:13px;margin-bottom:10px}
+      .iu-heat-months{display:grid;grid-auto-columns:var(--iu-cell,8px);grid-auto-flow:column;gap:2px;height:13px;font-size:10px;line-height:13px;color:var(--muted);margin-top:6px}.iu-heat-months span{white-space:nowrap}.iu-heatmap{display:grid;grid-template-rows:repeat(7,var(--iu-cell,8px));grid-auto-columns:var(--iu-cell,8px);grid-auto-flow:column;gap:var(--iu-gap,2px);margin:4px 0}.iu-heatmap[data-month]{grid-template-columns:repeat(7,var(--iu-cell,14px));grid-template-rows:none;grid-auto-rows:var(--iu-cell,14px);grid-auto-flow:row}.iu-cell{width:var(--iu-cell,8px);height:var(--iu-cell,8px);border-radius:2px;background:var(--track);display:block}.iu-cell[data-outside]{visibility:hidden}.iu-cell[data-level="1"]{background:color-mix(in srgb,var(--ok) 25%,var(--card))}.iu-cell[data-level="2"]{background:color-mix(in srgb,var(--ok) 45%,var(--card))}.iu-cell[data-level="3"]{background:color-mix(in srgb,var(--ok) 70%,var(--card))}.iu-cell[data-level="4"]{background:var(--ok)}.iu-cell[data-level="unknown"]{background:repeating-linear-gradient(135deg,var(--card) 0 2px,var(--track) 2px 4px);outline:1px solid var(--line);outline-offset:-1px}.iu-heat-caption{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;font-size:10px;line-height:13px;color:var(--muted);margin-bottom:8px}.iu-heat-legend{display:flex;gap:2px;align-items:center;white-space:nowrap}.iu-heat-legend .iu-cell{width:7px;height:7px}.iu-heat-legend span{margin:0 2px}.iu-remaining{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}.iu-unassigned{font-size:10.5px;color:var(--muted);margin:3px 0;cursor:help}.iu-unassigned strong{color:var(--fg);font-weight:600}
+      .iu-models-title{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted);margin-bottom:2px}.iu-row{padding:4px 0}.iu-row-head{display:flex;justify-content:space-between;gap:9px;font-size:11.5px}.iu-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.iu-count{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}.iu-track{height:3px;border-radius:2px;background:var(--track);margin-top:3px;overflow:hidden}.iu-fill{display:block;height:100%;background:var(--ok)}.iu-other{font-size:10.5px;color:var(--muted);margin:3px 0}
+      .iu-quality{margin-top:6px}.iu-footer{display:flex;justify-content:space-between;gap:7px;align-items:center;border-top:1px solid var(--line);padding-top:9px;margin-top:10px}.iu-footer .iu-meta{flex:1;min-width:0}
+      .iu-refresh{flex-shrink:0;width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--cardborder);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;padding:0}.iu-refresh:hover{background:var(--btnhover);color:var(--fg)}.iu-refresh svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.iu-refresh:disabled{opacity:.5;cursor:default}.iu-refresh[data-busy] svg{animation:iu-spin 1s linear infinite}
+      @keyframes iu-spin{to{transform:rotate(360deg)}}
+      @media (prefers-reduced-motion: reduce){.iu-refresh[data-busy] svg{animation:none}}
+    </style><div class="iu-periods" role="radiogroup"></div><div class="iu-announcement" role="status" aria-live="polite"></div><div class="iu-content"></div><div class="iu-footer"><span class="iu-meta"></span><button type="button" class="iu-refresh"></button></div>`;
     const toolbar = container.querySelector('.iu-periods'), refresh = container.querySelector('.iu-refresh');
-    refresh.title = `两次扫描至少间隔${cadence}；仅统计已落盘日志，以扫描时间为准`;
-    container.querySelector('.iu-cadence').textContent = `可见时约${cadence}更新`;
-    for (const [key, label] of Object.entries(periods)) {
-      const b = node('button', '', label); b.type = 'button'; b.dataset.period = key;
-      b.addEventListener('click', (e) => { e.stopPropagation(); period = key; render(); }); toolbar.append(b);
-    }
+    const meta = container.querySelector('.iu-meta'), announcer = container.querySelector('.iu-announcement'), body = container.querySelector('.iu-content');
+    refresh.append(refreshIcon());
+    const periodButtons = PERIODS.map((key) => {
+      const b = node('button'); b.type = 'button'; b.dataset.period = key; b.setAttribute('role', 'radio');
+      b.addEventListener('click', (e) => { e.stopPropagation(); select(key); });
+      toolbar.append(b);
+      return b;
+    });
+    toolbar.addEventListener('keydown', (e) => {
+      const i = PERIODS.indexOf(period);
+      const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: PERIODS.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault(); e.stopPropagation();
+      select(PERIODS[(next + PERIODS.length) % PERIODS.length]);
+      periodButtons[PERIODS.indexOf(period)].focus();
+    });
     refresh.addEventListener('click', (e) => { e.stopPropagation(); request(); });
+
+    function cadence() { return L.t('ins.seconds', { n: Math.round(interval / 1000) }); }
+    function labels() {
+      toolbar.setAttribute('aria-label', L.t('ins.periodAria'));
+      periodButtons.forEach((b) => { b.textContent = L.t(`ins.period.${b.dataset.period}`); });
+      refresh.title = L.t('ins.refreshTitle', { cadence: cadence() });
+    }
+    function select(key) { if (!PERIODS.includes(key)) return; period = key; render(); }
     function request() { if (!destroyed && active && !document.hidden && snapshot?.status !== 'disabled' && snapshot?.status !== 'loading') onRequest(); }
     function stopTimer() { if (timer !== null) clearTimeout(timer); timer = null; }
     function startTimer() {
@@ -69,85 +106,104 @@ window.__codexUsageCreateInsights = (() => {
     function requestIfDue() { if (!snapshot?.scannedAt || snapshot.status === 'error' || Date.now() - snapshot.scannedAt >= interval) request(); }
     function visibility() { if (document.hidden) stopTimer(); else if (active) { render(); requestIfDue(); startTimer(); } }
     document.addEventListener('visibilitychange', visibility);
+
     function render() {
+      const { t, fmt } = L;
       container.style.setProperty('--iu-cell', period === 'month' ? '14px' : '8px');
       container.style.setProperty('--iu-gap', period === 'month' ? '3px' : '2px');
-      toolbar.querySelectorAll('button').forEach((b) => { const selected = b.dataset.period === period; b.classList.toggle('selected', selected); b.setAttribute('aria-pressed', String(selected)); });
+      periodButtons.forEach((b) => { const selected = b.dataset.period === period; b.setAttribute('aria-checked', String(selected)); b.tabIndex = selected ? 0 : -1; });
       const status = snapshot?.status || 'idle', data = status === 'ready' ? snapshot : lastGood;
-      refresh.disabled = status === 'loading' || status === 'disabled'; refresh.textContent = status === 'loading' ? '更新中…' : '刷新';
-      const meta = container.querySelector('.iu-meta'), announcer = container.querySelector('.iu-announcement');
-      const announcement = status === 'loading' ? (lastGood ? '更新中，暂显示上次结果' : '正在读取本机日志…') : status === 'error' && lastGood ? '更新失败，显示上次结果' : data?.scannedAt && Date.now() - data.scannedAt > interval * 2 ? '快照已过期，等待更新' : '';
+      refresh.disabled = status === 'loading' || status === 'disabled';
+      refresh.toggleAttribute('data-busy', status === 'loading');
+      refresh.setAttribute('aria-label', status === 'loading' ? t('common.updating') : t('common.refresh'));
+      const announcement = status === 'loading' ? (lastGood ? t('ins.ann.loadingOld') : t('ins.ann.loading')) : status === 'error' && lastGood ? t('ins.ann.errorOld') : data?.scannedAt && Date.now() - data.scannedAt > interval * 2 ? t('ins.ann.stale') : '';
       if (announcer.textContent !== announcement) announcer.textContent = announcement;
-      const body = container.querySelector('.iu-content'); body.replaceChildren();
+      body.replaceChildren();
+      const footer = (text) => { meta.textContent = `${text} · ${t('ins.cadence', { cadence: cadence() })}`; };
       if (!data?.ranges?.[period] || status === 'disabled') {
-        meta.textContent = '本机日志 · 尚无可用快照';
-        body.append(node('div', 'iu-status', { idle: '打开统计后读取本机记录', loading: '正在统计已落盘的记录…', error: '读取失败，请稍后刷新', disabled: '本地统计已关闭' }[status] || '统计暂不可用')); onResize(); return;
+        footer(status === 'idle' && !snapshot ? t('ins.meta.notScanned') : t('ins.meta.noSnapshot'));
+        meta.removeAttribute('title');
+        body.append(node('div', 'iu-status', { idle: t('ins.status.idle'), loading: t('ins.status.loading'), error: t('ins.status.error'), disabled: t('ins.status.disabled') }[status] || t('ins.status.unavailable'))); onResize(); return;
       }
       const range = data.ranges[period], totals = range.totals || {}, coverage = data.coverage || {};
       const scanned = data.scannedAt ? new Date(data.scannedAt) : null;
-      const stamp = scanned ? scanned.toLocaleTimeString('zh-CN', { hour12: false }) : '未知时间';
-      meta.textContent = `本机日志 · 截至 ${stamp}${coverage.partial ? ' · 部分记录' : ''}`;
-      meta.title = `${range.start || '已扫描起点'} 至 ${range.end || '今天'} · ${data.timeZone || '本地时区'}；扫描时间 ${scanned ? scanned.toLocaleString('zh-CN') : '未知'}。仅统计已落盘日志，并非逐秒实时或完整账号账单。`;
-      const summary = node('div', 'iu-summary'); const value = node('strong', '', formatTokens(totals.totalTokens)); value.title = `${exact(totals.totalTokens)} Token`; value.setAttribute('aria-label', `${exact(totals.totalTokens)} Token`); summary.append(value, node('span', '', 'Token')); body.append(summary);
-      const price = node('div', 'iu-price', Number.isFinite(totals.estimatedUsd) ? `估算 ${money(totals.estimatedUsd)} · ${totals.unpricedTokens > 0 ? '仅已定价部分 · ' : ''}非账单` : '费用未定价');
-      price.title = `输入 ${exact(totals.inputTokens)} · 其中缓存 ${exact(totals.cachedInputTokens)} · 输出 ${exact(totals.outputTokens)}；使用本地配置费率估算，未定价 ${exact(totals.unpricedTokens)} Token。`; body.append(price);
+      const stamp = scanned ? fmt.clockSeconds(data.scannedAt) : t('common.unknownTime');
+      footer(`${t('ins.meta.asOf', { time: stamp })}${coverage.partial ? t('ins.meta.partial') : ''}`);
+      meta.title = t('ins.meta.title', { start: range.start || t('ins.meta.startFallback'), end: range.end || t('ins.meta.endFallback'), tz: data.timeZone || t('ins.meta.tzFallback'), scanned: scanned ? fmt.dateTime(data.scannedAt) : t('common.unknown') });
+      const money = (n) => typeof n === 'number' && Number.isFinite(n) ? `$${n.toFixed(n < 1 ? 4 : 2)}` : t('ins.money.unpriced');
+      const summary = node('div', 'iu-summary'); const value = node('strong', '', formatTokens(totals.totalTokens)); value.title = t('ins.totalAria', { n: fmt.exact(totals.totalTokens) }); value.setAttribute('aria-label', value.title); summary.append(value, node('span', '', t('ins.unit'))); body.append(summary);
+      const price = node('div', 'iu-price', Number.isFinite(totals.estimatedUsd) ? t('ins.price', { money: money(totals.estimatedUsd), partial: totals.unpricedTokens > 0 ? t('ins.price.partial') : '' }) : t('ins.price.none'));
+      price.title = t('ins.price.title', { in: fmt.exact(totals.inputTokens), cached: fmt.exact(totals.cachedInputTokens), out: fmt.exact(totals.outputTokens), unpriced: fmt.exact(totals.unpricedTokens) }); body.append(price);
       const allDaily = Array.isArray(range.daily) ? range.daily : [];
       if ((period === 'month' || period === 'all') && allDaily.length) {
         const heat = heatmapData(allDaily, !!coverage.partial, period === 'month' ? 30 : 90, period === 'all');
         if (heat.cells.length) {
-        if (period === 'all') {
-          const months = node('div', 'iu-heat-months'); months.style.gridTemplateColumns = `repeat(${heat.weeks}, var(--iu-cell,8px))`;
-          for (const m of heat.months) { const label = node('span', '', m.label); label.style.gridColumn = String(m.column + 1); months.append(label); } body.append(months);
-        }
-        const grid = node('div', 'iu-heatmap'); if (period === 'month') grid.dataset.month = ''; grid.setAttribute('role', 'list'); grid.setAttribute('aria-label', `每日 Token 热力图，${heat.start}至${heat.end}；颜色深表示已观察到更多用量，条纹表示无法确认`);
-        for (const d of heat.cells) {
-          const square = node('i', 'iu-cell'); square.dataset.level = String(d.level);
-          if (d.outside) { square.dataset.outside = ''; square.setAttribute('aria-hidden', 'true'); }
-          else { square.title = d.value === null ? `${d.date} · 无可确认记录${coverage.partial ? '（扫描覆盖不完整）' : ''}` : `${d.date} · ${coverage.partial && d.value > 0 ? '已观察到 ' : ''}${exact(d.value)} Token${coverage.partial && d.value > 0 ? '（可能不完整）' : ''}`; square.setAttribute('role', 'listitem'); square.setAttribute('aria-label', square.title); }
-          grid.append(square);
-        }
-        body.append(grid);
-        const caption = node('div', 'iu-heat-caption'); caption.append(node('span', '', `${period === 'all' ? '近90天 · ' : ''}${heat.start.slice(5)}—${heat.end.slice(5)}`));
-        const legend = node('span', 'iu-heat-legend'); legend.append(node('span', '', '少'));
-        for (const level of [0, 1, 2, 3, 4]) { const swatch = node('i', 'iu-cell'); swatch.dataset.level = String(level); legend.append(swatch); }
-        legend.append(node('span', '', '多')); if (heat.cells.some(d => d.level === 'unknown')) { const unknown = node('i', 'iu-cell'); unknown.dataset.level = 'unknown'; legend.append(unknown, node('span', '', '未确认')); }
-        legend.setAttribute('aria-hidden', 'true'); caption.append(legend); body.append(caption);
-        } else body.append(node('div', 'iu-quality', '暂无可用日期记录'));
+          if (period === 'all') {
+            const months = node('div', 'iu-heat-months'); months.style.gridTemplateColumns = `repeat(${heat.weeks}, var(--iu-cell,8px))`;
+            for (const m of heat.months) { const label = node('span', '', fmt.month(m.month)); label.style.gridColumn = String(m.column + 1); months.append(label); } body.append(months);
+          }
+          const grid = node('div', 'iu-heatmap'); if (period === 'month') grid.dataset.month = ''; grid.setAttribute('role', 'list'); grid.setAttribute('aria-label', t('ins.heat.aria', { start: heat.start, end: heat.end }));
+          for (const d of heat.cells) {
+            const square = node('i', 'iu-cell'); square.dataset.level = String(d.level);
+            if (d.outside) { square.dataset.outside = ''; square.setAttribute('aria-hidden', 'true'); }
+            else {
+              square.title = d.value === null ? `${t('ins.heat.cellNone', { date: d.date })}${coverage.partial ? t('ins.heat.cellPartial') : ''}`
+                : coverage.partial && d.value > 0 ? t('ins.heat.cellObserved', { date: d.date, n: fmt.exact(d.value) }) : t('ins.heat.cell', { date: d.date, n: fmt.exact(d.value) });
+              square.setAttribute('role', 'listitem'); square.setAttribute('aria-label', square.title);
+            }
+            grid.append(square);
+          }
+          body.append(grid);
+          const caption = node('div', 'iu-heat-caption'); caption.append(node('span', '', `${period === 'all' ? t('ins.heat.last90') : ''}${heat.start.slice(5)}—${heat.end.slice(5)}`));
+          const legend = node('span', 'iu-heat-legend'); legend.append(node('span', '', t('ins.heat.less')));
+          for (const level of [0, 1, 2, 3, 4]) { const swatch = node('i', 'iu-cell'); swatch.dataset.level = String(level); legend.append(swatch); }
+          legend.append(node('span', '', t('ins.heat.more'))); if (heat.cells.some(d => d.level === 'unknown')) { const unknown = node('i', 'iu-cell'); unknown.dataset.level = 'unknown'; legend.append(unknown, node('span', '', t('ins.heat.unconfirmed'))); }
+          legend.setAttribute('aria-hidden', 'true'); caption.append(legend); body.append(caption);
+        } else body.append(node('div', 'iu-quality', t('ins.heat.noDates')));
       } else if (allDaily.length) {
-        const daily = allDaily.slice(-7), chart = node('div', 'iu-chart'); chart.setAttribute('role', 'list'); chart.setAttribute('aria-label', '已扫描记录的每日 Token 趋势');
+        const daily = allDaily.slice(-7), chart = node('div', 'iu-chart'); chart.setAttribute('role', 'list'); chart.setAttribute('aria-label', t('ins.chart.aria'));
         const max = Math.max(1, ...daily.map(d => Number(d.totalTokens) || 0));
-        for (const d of daily) { const bar = node('i'); bar.style.height = `${Number(d.totalTokens) > 0 ? Math.max(2, Math.min(100, d.totalTokens / max * 100)) : 0}%`; bar.title = `${d.date} · ${exact(d.totalTokens)} Token`; bar.setAttribute('role', 'listitem'); bar.setAttribute('aria-label', bar.title); chart.append(bar); }
-        const caption = node('div', 'iu-chart-caption'); caption.append(node('span', '', daily[0].date.slice(5)), node('span', '', '每日趋势'), node('span', '', daily.at(-1).date.slice(5))); body.append(chart, caption);
+        const last = range.end || daily.at(-1).date;
+        for (const d of daily) {
+          const bar = node('i'); bar.style.height = `${Number(d.totalTokens) > 0 ? Math.max(2, Math.min(100, d.totalTokens / max * 100)) : 0}%`;
+          if (d.date === last) bar.dataset.today = '';
+          bar.title = t('ins.heat.cell', { date: d.date, n: fmt.exact(d.totalTokens) }); bar.setAttribute('role', 'listitem'); bar.setAttribute('aria-label', bar.title); chart.append(bar);
+        }
+        const caption = node('div', 'iu-chart-caption'); caption.append(node('span', '', String(daily[0].date).slice(5)), node('span', '', t('ins.chart.caption')), node('span', '', String(daily.at(-1).date).slice(5))); body.append(chart, caption);
       }
-      const heading = node('div', 'iu-models-title'); heading.title = '按日志记录的配置模型归属；总量包含未展示的模型'; heading.append(node('span', '', '模型 Top 3'), node('span', '', '按 Token')); body.append(heading);
-      const models = Array.isArray(range.models) ? range.models.filter(m => m.name !== 'Unknown').sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0)).slice(0, 3) : [];
+      const heading = node('div', 'iu-models-title'); heading.title = t('ins.models.hint'); heading.append(node('span', '', t('ins.models.title')), node('span', '', t('ins.models.by'))); body.append(heading);
+      const models = Array.isArray(range.models) ? range.models.filter(m => m && m.name !== 'Unknown').sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0)).slice(0, 3) : [];
       let displayed = 0;
       for (const model of models) {
-        const row = node('div', 'iu-row'), head = node('div', 'iu-row-head'); const name = node('span', 'iu-name', String(model.name || '未记录名称')); name.title = String(model.name || '未知模型'); const count = node('span', 'iu-count', formatTokens(model.totalTokens)); count.title = `${exact(model.totalTokens)} Token`; head.append(name, count); row.append(head);
-        row.title = `${String(model.name || '未知模型')}：输入 ${exact(model.inputTokens)} · 其中缓存 ${exact(model.cachedInputTokens)} · 输出 ${exact(model.outputTokens)} · ${money(model.estimatedUsd)}`;
+        const row = node('div', 'iu-row'), head = node('div', 'iu-row-head'); const name = node('span', 'iu-name', String(model.name || t('ins.model.noName'))); name.title = String(model.name || t('ins.model.unknown')); const count = node('span', 'iu-count', formatTokens(model.totalTokens)); count.title = t('ins.totalAria', { n: fmt.exact(model.totalTokens) }); head.append(name, count); row.append(head);
+        row.title = t('ins.model.title', { name: String(model.name || t('ins.model.unknown')), in: fmt.exact(model.inputTokens), cached: fmt.exact(model.cachedInputTokens), out: fmt.exact(model.outputTokens), money: money(model.estimatedUsd) });
         const track = node('div', 'iu-track'), fill = node('i', 'iu-fill'); fill.style.width = `${Math.max(0, Math.min(100, (Number(model.totalTokens) || 0) / Math.max(1, Number(totals.totalTokens) || 0) * 100))}%`; track.append(fill); row.append(track); body.append(row); displayed += Number(model.totalTokens) || 0;
       }
-      const unknownCount = Number.isFinite(totals.unknownModelTokens) ? totals.unknownModelTokens : Number(range.models?.find(m => m.name === 'Unknown')?.totalTokens) || 0;
-      if (!models.length && !unknownCount) body.append(node('div', 'iu-status', '该周期暂无模型记录'));
+      const unknownCount = Number.isFinite(totals.unknownModelTokens) ? totals.unknownModelTokens : Number(range.models?.find(m => m && m.name === 'Unknown')?.totalTokens) || 0;
+      if (!models.length && !unknownCount) body.append(node('div', 'iu-status', t('ins.models.empty')));
       const remaining = node('div', 'iu-remaining');
       if (unknownCount > 0) {
-        const unassigned = node('div', 'iu-unassigned', '归属未识别 '); unassigned.append(node('strong', '', formatTokens(unknownCount)), node('span', '', ' ⓘ'));
-        unassigned.title = `这些 ${exact(unknownCount)} Token 来自本机 Codex 日志，但缺少可匹配的模型上下文（例如上下文在扫描范围外，或记录无法关联）。已计入总量，不代表额外模型，也不会猜分给某个模型。`;
+        const unassigned = node('div', 'iu-unassigned');
+        for (const part of L.parts('ins.unassigned', { n: node('strong', '', formatTokens(unknownCount)) })) unassigned.append(part);
+        unassigned.append(node('span', '', ' ⓘ'));
+        unassigned.title = t('ins.unassigned.title', { n: fmt.exact(unknownCount) });
         unassigned.setAttribute('aria-label', unassigned.title); remaining.append(unassigned);
       }
       const other = Number(totals.totalTokens) - displayed - unknownCount;
-      if (other > 0) { const e = node('div', 'iu-other', `其他模型 ${formatTokens(other)}`); e.title = `${exact(other)} Token；总量始终包含前三之外的模型`; remaining.append(e); }
+      if (other > 0) { const e = node('div', 'iu-other', t('ins.other', { n: formatTokens(other) })); e.title = t('ins.other.title', { n: fmt.exact(other) }); remaining.append(e); }
       if (remaining.childElementCount) body.append(remaining);
-      const notes = [];
-      if (coverage.legacyFallback) notes.push('含旧格式推算');
-      if (notes.length) body.append(node('div', 'iu-quality', notes.join(' · ')));
+      if (coverage.legacyFallback) body.append(node('div', 'iu-quality', t('ins.legacy')));
       onResize();
     }
+    labels();
     render();
     return {
       update(value) { if (destroyed) return; const next = JSON.stringify(value || null); if (signature === next) return; signature = next; snapshot = value || null; if (snapshot?.status === 'ready') lastGood = snapshot; stopTimer(); if (active) { render(); startTimer(); } },
       activate() { if (destroyed) return; active = true; render(); requestIfDue(); startTimer(); },
       deactivate() { active = false; stopTimer(); },
+      select(key) { if (!destroyed) select(key); },
+      setI18n(next) { if (destroyed || !next) return; L = next; labels(); render(); },
+      get period() { return period; },
       destroy() { destroyed = true; active = false; stopTimer(); document.removeEventListener('visibilitychange', visibility); },
     };
   };
