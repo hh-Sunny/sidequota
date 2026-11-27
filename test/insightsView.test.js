@@ -4,6 +4,9 @@ import vm from 'node:vm';
 import test from 'node:test';
 import { createPage } from './page-harness.js';
 
+// Node identity without a deep diff (DOM graphs are large).
+const same = (a, b, msg = 'expected the same node') => assert.ok(a === b, msg);
+
 const context = vm.createContext({ window: {} });
 vm.runInContext(fs.readFileSync(new URL('../src/insightsView.js', import.meta.url), 'utf8'), context);
 const compact = context.window.__sidequotaCreateInsights.formatTokens;
@@ -94,7 +97,7 @@ test('periods form a radio group that arrow keys and Home/End move through', () 
   assert.equal(radios[1].tabIndex, 0);
   page.key(radios[1], 'ArrowRight');
   assert.equal(v.period, 'month');
-  assert.equal(page.doc._focused, radios[2]);
+  same(page.doc._focused, radios[2]);
   page.key(radios[2], 'End');
   assert.equal(v.period, 'all');
   page.key(radios[3], 'ArrowRight');
@@ -162,4 +165,12 @@ test('an inactive view does not poll; an active one asks once its snapshot is du
   page.clock.advance(120000);
   assert.equal(requests.length, 1);
   v.destroy();
+});
+
+test('a partly visible first month gives its heatmap label to the next month', () => {
+  const daily = Array.from({ length: 90 }, (_, i) => ({ date: new Date(Date.UTC(2026, 7, 30) + i * 86400000).toISOString().slice(0, 10), totalTokens: 1 }));
+  const result = heatmap(daily, false, 90, true);
+  assert.equal(result.start, '2026-08-30');
+  assert.deepEqual([...result.months].map((m) => m.month), [9, 10, 11]);
+  for (let i = 1; i < result.months.length; i++) assert.ok(result.months[i].column - result.months[i - 1].column >= 2);
 });

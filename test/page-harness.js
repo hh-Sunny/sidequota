@@ -396,13 +396,14 @@ export function createPage({ lang = 'zh-CN', navigatorLanguage = 'zh-CN', anchor
     static now() { return clock.now(); }
   }
   const observed = new Set();
+  const mutationObservers = new Set();
   const win = {
     document: doc, localStorage, navigator: { language: navigatorLanguage }, Date: FakeDate,
     innerWidth, innerHeight, console,
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: clock.setInterval, clearInterval: clock.clearInterval,
     getComputedStyle: (el) => ({ color: el === doc.body ? color : 'rgb(0, 0, 0)', display: el.hidden ? 'none' : 'block', visibility: 'visible', position: el.__position || 'static', fontFamily: 'system-ui' }),
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-    MutationObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { constructor(cb) { this.cb = cb; } observe() { mutationObservers.add(this); } disconnect() { mutationObservers.delete(this); } },
     ResizeObserver: class { constructor(cb) { this.cb = cb; } observe(e) { observed.add(e); } disconnect() { observed.clear(); } },
     calls: { refresh: 0, insights: 0 },
   };
@@ -429,6 +430,8 @@ export function createPage({ lang = 'zh-CN', navigatorLanguage = 'zh-CN', anchor
   doc.body.append(app);
 
   const page = { doc, win, clock, store, observed, rail, top, spacer, bottom, usage, app, context: null };
+  // Simulates a batch of DOM changes elsewhere on the page (e.g. a streaming reply).
+  page.mutate = () => { for (const o of [...mutationObservers]) o.cb([], o); };
   page.load = (files, config) => {
     if (config) win.__sidequotaConfig = config;
     if (!page.context) page.context = vm.createContext(win);

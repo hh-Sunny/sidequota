@@ -34,7 +34,9 @@ window.__sidequotaCreateInsights = (() => {
       cells.push({ date, value, level, outside });
       if (!outside && date.slice(0, 7) !== priorMonth) {
         const column = Math.floor(i / 7), month = Number(date.slice(5, 7));
+        // 标签之间至少隔 2 列；起始月份只露出几天时让位给下一个月（例如 08-30 开始时显示"9月"而不是"8月"）
         if (!months.length || column - months.at(-1).column >= 2) months.push({ label: `${month}月`, month, column });
+        else if (months.length === 1) months[0] = { label: `${month}月`, month, column };
         priorMonth = date.slice(0, 7);
       }
     }

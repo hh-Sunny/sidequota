@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { createPage, railLayout, loadWidget, FakeEvent } from './page-harness.js';
 
+// Node identity without a deep diff (DOM graphs are large).
+const same = (a, b, msg = 'expected the same node') => assert.ok(a === b, msg);
+
 const HOUR = 3600;
 
 // Sample payload: 5-hour and weekly windows plus a ready insights snapshot.
@@ -159,14 +162,14 @@ test('the rail is a single-stop vertical toolbar with roving tabindex', () => {
   }
   buttons[0].focus();
   page.key(buttons[0], 'ArrowDown');
-  assert.equal(api.root.activeElement, buttons[1]);
+  same(api.root.activeElement, buttons[1]);
   page.key(buttons[1], 'End');
-  assert.equal(api.root.activeElement, buttons[2]);
+  same(api.root.activeElement, buttons[2]);
   assert.deepEqual(buttons.map((b) => b.getAttribute('tabindex')), ['-1', '-1', '0']);
   page.key(buttons[2], 'Home');
-  assert.equal(api.root.activeElement, buttons[0]);
+  same(api.root.activeElement, buttons[0]);
   page.key(buttons[0], 'ArrowUp');
-  assert.equal(api.root.activeElement, buttons[0], 'stays on the first block');
+  same(api.root.activeElement, buttons[0], 'stays on the first block');
 });
 
 test('screen-reader labels use the long duration format and update at most once a minute', () => {
@@ -410,17 +413,17 @@ test('Escape inside the card closes it and returns focus to the block that opene
   page.click(weekly);
   assert.equal(api.popOpen, true);
   assert.equal(weekly.getAttribute('aria-expanded'), 'true');
-  assert.equal(api.root.activeElement, api.card.tabQuota, 'focus moves to the current tab');
+  same(api.root.activeElement, api.card.tabQuota, 'focus moves to the current tab');
   const e = page.key(api.card.tabQuota, 'Escape');
   assert.equal(e.defaultPrevented, true);
   assert.equal(api.popOpen, false);
-  assert.equal(api.root.activeElement, weekly);
+  same(api.root.activeElement, weekly);
   assert.equal(weekly.getAttribute('tabindex'), '0');
   assert.equal(weekly.getAttribute('aria-expanded'), 'false');
   // The close button also returns focus; clicking the same block again closes the card.
   page.click(weekly);
   page.click(api.card.close);
-  assert.equal(api.root.activeElement, weekly);
+  same(api.root.activeElement, weekly);
   page.click(weekly);
   page.click(weekly);
   assert.equal(api.popOpen, false);
@@ -439,7 +442,7 @@ test('tabs switch with arrow keys and Home/End', () => {
   page.click(itemEl(api, 'm300'));
   page.key(api.card.tabQuota, 'ArrowRight');
   assert.equal(api.activeTab, 'insights');
-  assert.equal(api.root.activeElement, api.card.tabInsights);
+  same(api.root.activeElement, api.card.tabInsights);
   page.key(api.card.tabInsights, 'Home');
   assert.equal(api.activeTab, 'quota');
   page.key(api.card.tabQuota, 'End');
@@ -607,7 +610,7 @@ test('settings change style, sidebar time, pace and language and persist them', 
   assert.match(api.card.settings.querySelector('.about').textContent, /^SideQuota 1\.0\.0-test · Data stays on this Mac$/);
   page.click(api.card.back);
   assert.equal(api.popView, 'quota');
-  assert.equal(api.root.activeElement, api.card.tabQuota);
+  same(api.root.activeElement, api.card.tabQuota);
 });
 
 test('the compact density setting caps the narrow rail at the S tier', () => {
@@ -683,4 +686,92 @@ test('Escape and outside clicks are ignored while the card is closed', () => {
   const click = new FakeEvent('click', { bubbles: true });
   page.top.children[0].dispatchEvent(click);
   assert.equal(api.popOpen, false);
+});
+
+// ───────────────────────── mounting, theme, language purity ─────────────────────────
+test('without a mount point the widget stays out, throws nothing, and retries at most once a second', () => {
+  const page = createPage();
+  railLayout(page);
+  page.usage.setAttribute('aria-label', 'Something else');
+  const api = loadWidget(page, { mount: { anchorSelectors: ['button[aria-label="用量"]', 'button[aria-label=', 'button[aria-label="Usage"]'], levelsUp: 1, position: 'before' } });
+  const sq = page.win.__sidequota;
+  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: false, anchorFound: false, hasData: false });
+  sq.update(payload(page.clock.now()));
+  assert.equal(page.doc.querySelector('[data-sidequota]'), null);
+  let lookups = 0;
+  const original = page.doc.querySelector.bind(page.doc);
+  page.doc.querySelector = (sel) => { if (/aria-label/.test(sel)) lookups++; return original(sel); };
+  for (let i = 0; i < 50; i++) { page.mutate(); page.clock.advance(10); }
+  page.clock.advance(1000);
+  assert.ok(lookups <= 2 * 3, `lookups during streaming: ${lookups}`);
+  // The anchor appears (e.g. Codex finished rendering): the widget mounts with the data it already has.
+  page.usage.setAttribute('aria-label', '用量');
+  page.mutate();
+  page.clock.advance(1100);
+  assert.equal(sq.status().mounted, true);
+  assert.equal(api.items.length > 0, true);
+});
+
+test('the widget follows the Codex theme from the page text color', () => {
+  const light = createPage({ color: 'rgb(30, 30, 30)' });
+  railLayout(light);
+  assert.equal(loadWidget(light).host.getAttribute('data-theme'), 'light');
+  const dark = createPage({ color: 'rgb(230, 233, 231)' });
+  railLayout(dark);
+  assert.equal(loadWidget(dark).host.getAttribute('data-theme'), 'dark');
+});
+
+test('re-injecting identical code keeps the widget; changed code replaces it', () => {
+  const page = createPage();
+  railLayout(page);
+  const api = loadWidget(page);
+  const first = api.host;
+  loadWidget(page);
+  assert.equal(page.doc.querySelectorAll('[data-sidequota]').length, 1);
+  assert.ok(page.doc.querySelector('[data-sidequota]') === first, 'same version and source: no remount');
+  assert.ok(first.isConnected);
+  const src = fs.readFileSync(new URL('../src/widget.js', import.meta.url), 'utf8').replace("'use strict';", "'use strict'; // changed");
+  page.load([{ name: 'widget.js', source: src }]);
+  const hosts = page.doc.querySelectorAll('[data-sidequota]');
+  assert.equal(hosts.length, 1);
+  assert.ok(hosts[0] !== first, 'same version but different code: the old widget is replaced');
+  assert.equal(first.isConnected, false);
+});
+
+test('in English every visible text, label and tooltip is free of Chinese characters', () => {
+  const CJK = /[㐀-鿿＀-￯]/;
+  const scan = (root, where) => {
+    const walk = (node) => {
+      if (node.nodeType === 3) assert.ok(!CJK.test(node.data), `${where}: text "${node.data}"`);
+      if (node.nodeType !== 1) return;
+      if (node.localName === 'style' || node.getAttribute('lang') === 'zh-CN') return; // the "简体中文" option names itself
+      for (const attr of ['aria-label', 'title', 'data-aria']) { const v = node.getAttribute(attr); if (v) assert.ok(!CJK.test(v), `${where}: ${attr} "${v}"`); }
+      node.childNodes.forEach(walk);
+    };
+    root.childNodes.forEach(walk);
+  };
+  const scenes = {
+    normal: {}, warn: { used5: 80 }, danger: { used5: 95 }, usedUp: { used5: 100 }, resetting: { reset5: -2 }, failed: { error: 'x' }, stale: { syncedAgo: 700000 },
+    weekly: { windows: 'weekly' }, unlimited: { windows: [] }, failedNoData: { windows: [], syncedAgo: null, error: 'x' }, loading: { windows: [], syncedAgo: null },
+  };
+  for (const [name, opts] of Object.entries(scenes)) {
+    for (const [width, height] of [[52, 1000], [52, 760], [52, 700], [52, 620], [260, 800], [260, 640], [260, 520]]) {
+      const { page, api, send } = setup({ width, height, config: { locale: 'en' }, push: false });
+      const now = page.clock.now();
+      const o = { ...opts };
+      if (o.windows === 'weekly') o.windows = [{ label: '每周', usedPercent: 40, windowMinutes: 10080, resetsAt: now / 1000 + 90000 }];
+      if (o.windows) { send({ ...payload(now, o), windows: o.windows }); } else send(o);
+      api.showTip(api.items[0] ? api.items[0].el : null);
+      scan(api.root, `${name} ${width}x${height} ${api.form}/${api.tier || api.density}`);
+      api.openCard(api.items[0] ? api.items[0].el : null, null, 'quota');
+      scan(api.root, `${name} quota card`);
+      api.openCard(null, null, 'insights');
+      scan(api.root, `${name} usage card`);
+      page.click(api.card.gear);
+      scan(api.root, `${name} settings`);
+    }
+  }
+  const { page, api } = setup({ config: { locale: 'en' } });
+  page.clock.advance(130000);
+  scan(api.root, 'stopped');
 });
