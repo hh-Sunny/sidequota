@@ -7,9 +7,10 @@ import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { flag, opt, log, sleep, buildConfig } from './cli.js';
 import { USER_CONFIG_PATH } from './config.js';
-import { findApp, isRunning, mainPid } from './app.js';
+import { findApp, isRunning, getAppPids } from './app.js';
 import { findCodexBin } from './appServer.js';
 import { UsageSync } from './sync.js';
+import { UsageInsights } from './insights.js';
 import { Injector, isPortOpen, listTargets, pickMainTargets } from './cdp.js';
 import { launchWithPort, quitApp, installLauncherApp, uninstallLauncherApp, findInstalledLaunchers, LAUNCHER_LOG, dockInstall, dockRestore, relaunchLater } from './launcher.js';
 import { codexBusy, askDialog, notify } from './busy.js';
@@ -19,9 +20,10 @@ const TOOL_PATH = path.join(here, '..', 'bin', 'chatgpt-usage.js');
 export const sidebarConfig = () => buildConfig();
 
 function widgetSource(cfg) {
-  const injectCfg = { mount: cfg.mount, thresholds: cfg.thresholds, staleAfterSec: cfg.staleAfterSec, style: cfg.style, timeDisplay: cfg.timeDisplay };
+  const injectCfg = { mount: cfg.mount, thresholds: cfg.thresholds, staleAfterSec: cfg.staleAfterSec, style: cfg.style, timeDisplay: cfg.timeDisplay, insightsRefreshMs: Number.isFinite(cfg.insights?.minRefreshMs) ? Math.min(2147483647, Math.max(30000, cfg.insights.minRefreshMs)) : 30000 };
   const src = fs.readFileSync(path.join(here, 'widget.js'), 'utf8');
-  return `window.__codexUsageConfig = ${JSON.stringify(injectCfg)};\n${src}`;
+  const insights = fs.readFileSync(path.join(here, 'insightsView.js'), 'utf8');
+  return `window.__codexUsageConfig = ${JSON.stringify(injectCfg)};\n${insights}\n${src}`;
 }
 
 async function confirm(q) {
@@ -129,10 +131,12 @@ export async function start() {
     log('暂不重启，组件未启动。');
     return;
   }
+  let appPids = app ? getAppPids(app.path) : null;
   const codexBin = findCodexBin(cfg, app && app.path);
   if (!codexBin) log('没有找到 codex 可执行文件，将只使用会话记录作为数据源（数据可能不是最新）。');
 
   let injector;
+  const insights = new UsageInsights({ sessionsDir: cfg.sessionsDir, ...(cfg.insights || {}) });
   const sync = new UsageSync({
     cfg,
     codexBin,
@@ -144,21 +148,22 @@ export async function start() {
     port: cfg.debugPort,
     filter: cfg.targetFilter,
     widgetSource: widgetSource(cfg),
-    getPayload: () => sync.payload(),
+    getPayload: () => ({ ...sync.payload(), insights: insights.payload() }),
     log,
     onRefresh: () => { log('手动刷新'); sync.refresh('手动刷新'); },
+    onInsights: () => { insights.refresh().catch(() => {}); },
   });
   sync.on('change', () => injector.pushAll());
+  insights.on('change', () => injector.pushAll());
 
   await sync.start();
-  // 记下当前 Codex 主进程，用来区分"Codex 真的退出/重开了"和"端口暂时没响应（如刚从睡眠唤醒）"
-  const attachedPid = app ? mainPid(app.path) : null;
 
   let waitingLogged = false, anchorWarned = false, ticks = 0, closedChecks = 0, iv = null;
-  let lastLoopAt = Date.now(), glitchLogged = false;
+  let lastLoopAt = Date.now();
   const shutdown = async (reason) => {
     clearInterval(iv);
     sync.stop();
+    insights.stop();
     await injector.removeAll();
     releaseLock();
     log(reason || '已停止并移除组件。');
@@ -174,21 +179,21 @@ export async function start() {
       sync.refresh('系统唤醒');
     }
     const portOpen = await isPortOpen(cfg.debugPort);
-    // 随 Codex 一起退出：连续 3 次检测到调试端口没响应时，再看 Codex 主进程：
-    // 进程不在了 → Codex 已退出；换了新进程 → Codex 被以普通方式重新打开；
-    // 还是原来的进程 → 只是端口暂时没响应（常见于睡眠唤醒），继续等待，不退出
+    // A debugger timeout alone does not prove app exit (sleep or a busy UI can
+    // interrupt it). Confirm the original app process disappeared twice. A new
+    // app without debugging must still release this component's old run lock.
     if (withApp && !portOpen) {
-      if (++closedChecks >= 3) {
-        const pid = app ? mainPid(app.path) : null;
-        if (!pid) return shutdown('Codex 已退出，组件随之停止。');
-        if (!attachedPid || pid !== attachedPid) return shutdown('Codex 已以普通方式重新打开，组件停止；请从程序坞重新打开以显示组件。');
-        if (!glitchLogged) { log('调试端口暂时没有响应（Codex 仍在运行），继续等待'); glitchLogged = true; }
+      const pids = app ? getAppPids(app.path) : null;
+      const exited = pids && (pids.length === 0 || (appPids?.length && !pids.some(pid => appPids.includes(pid))));
+      if (exited) {
+        if (++closedChecks >= 2) return shutdown(pids.length ? 'Codex 已退出并以普通方式重新打开，组件停止；请从程序坞重新打开以显示组件。' : 'Codex 已退出，组件随之停止。');
+        return;
       }
-      return;
     }
     closedChecks = 0;
-    glitchLogged = false;
     if (portOpen) {
+      const pids = app ? getAppPids(app.path) : null;
+      if (pids?.length) appPids = pids;
       if (waitingLogged) { log('检测到 Codex 已以调试模式运行'); waitingLogged = false; }
       await injector.scan();
       ++ticks;
@@ -203,7 +208,7 @@ export async function start() {
         } else if (!lost) anchorWarned = false;
       }
     } else if (!waitingLogged) {
-      log('Codex 未以调试模式运行（可能已退出）。请运行 chatgpt-usage start 重新启动，或保持本窗口等待。');
+      log('调试连接暂时不可用，保留后台组件并等待连接恢复。');
       waitingLogged = true;
     }
   };

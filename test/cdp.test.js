@@ -11,6 +11,7 @@ function mockNetwork(t, targets = [target()]) {
   const requests = [];
   const sockets = [];
   const messages = [];
+  const instances = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests.push({ url, options });
     return { ok: true, json: async () => targets };
@@ -19,6 +20,7 @@ function mockNetwork(t, targets = [target()]) {
     constructor(url) {
       super();
       sockets.push(url);
+      instances.push(this);
       queueMicrotask(() => this.dispatchEvent(new Event('open')));
     }
     send(data) {
@@ -36,7 +38,7 @@ function mockNetwork(t, targets = [target()]) {
     filter: { urlPrefix: 'app://desktop/', excludeUrlIncludes: [] },
     widgetSource: 'void 0', getPayload: () => ({}), log: () => {},
   });
-  return { requests, sockets, messages, injector };
+  return { requests, sockets, messages, instances, injector };
 }
 
 for (const endpoint of [
@@ -142,4 +144,25 @@ test('discovery failures never create a connection', async (t) => {
   assert.equal(await isPortOpen(port), false);
   assert.equal(await injector.scan(), 0);
   assert.deepEqual(sockets, []);
+});
+
+
+test('statistics and quota bindings request separate refreshes without consuming page-supplied arguments', async (t) => {
+  const { injector, messages, instances } = mockNetwork(t);
+  let quota = 0, insights = 0;
+  injector.onRefresh = () => quota++;
+  injector.onInsights = () => insights++;
+  assert.equal(await injector.scan(), 1);
+  assert.deepEqual(messages.filter(m => m.method === 'Runtime.addBinding').map(m => m.params.name), ['__codexUsageRefresh', '__codexUsageInsights']);
+  const emit = (name) => instances[0].dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ method: 'Runtime.bindingCalled', params: { name, payload: 'untrusted-page-text' } }) }));
+  emit('__codexUsageInsights');
+  assert.equal(insights, 1);
+  assert.equal(quota, 0);
+  emit('__codexUsageRefresh');
+  assert.equal(insights, 1);
+  assert.equal(quota, 1);
+  emit('unrelatedBinding');
+  assert.equal(insights, 1);
+  assert.equal(quota, 1);
+  await injector.removeAll();
 });

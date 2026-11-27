@@ -115,13 +115,14 @@ class CdpSession {
 
 // 管理所有主窗口：注入组件脚本、推送数据、窗口重载后自动补注入
 export class Injector {
-  constructor({ port, filter, widgetSource, getPayload, log, onRefresh }) {
+  constructor({ port, filter, widgetSource, getPayload, log, onRefresh, onInsights }) {
     this.port = port;
     this.filter = filter;
     this.widgetSource = widgetSource;
     this.getPayload = getPayload;
     this.log = log;
     this.onRefresh = onRefresh || (() => {});
+    this.onInsights = onInsights || (() => {});
     this.sessions = new Map(); // targetId -> CdpSession
   }
 
@@ -140,9 +141,10 @@ export class Injector {
         s.on('close', () => this.sessions.delete(t.id));
         s.on('Page.loadEventFired', () => this.#pushTo(s).catch(() => {}));
         // 组件里的"刷新"按钮通过这个绑定通知本程序
-        s.on('Runtime.bindingCalled', (p) => { if (p.name === '__codexUsageRefresh') this.onRefresh(); });
+        s.on('Runtime.bindingCalled', (p) => { if (p.name === '__codexUsageRefresh') this.onRefresh(); else if (p.name === '__codexUsageInsights') this.onInsights(); });
         await s.send('Runtime.enable');
         await s.send('Runtime.addBinding', { name: '__codexUsageRefresh' });
+        await s.send('Runtime.addBinding', { name: '__codexUsageInsights' });
         await s.send('Page.enable');
         await s.send('Page.addScriptToEvaluateOnNewDocument', { source: this.widgetSource });
         await s.evaluate(this.widgetSource);

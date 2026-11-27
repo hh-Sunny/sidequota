@@ -72,6 +72,7 @@ async function help() {
                              --dock 替换程序坞原图标  --relaunch 15 秒后重启 Codex
                              --launcher-name 启动器名称  --no-reveal 不在访达中显示
   chatgpt-usage uninstall  删除启动器，还原程序坞
+  chatgpt-usage insights   输出本地用量统计 JSON（不联网）
   chatgpt-usage doctor     检查运行环境与数据源
   chatgpt-usage start      手动运行组件（终端前台）
   chatgpt-usage relaunch   15 秒后通过启动器重启 Codex（--delay 秒数）
@@ -89,6 +90,12 @@ const commands = {
   uninstall,
   doctor,
   help,
+  insights: async () => {
+    const { scanUsage } = await import('../src/insights.js');
+    const cfg = buildConfig();
+    const report = await scanUsage({ sessionsDir: cfg.sessionsDir, ...(cfg.insights || {}) });
+    console.log(JSON.stringify(report, null, 2));
+  },
   start: async () => (await sidebar()).start(),
   relaunch: async () => (await sidebar()).relaunch(),
 };

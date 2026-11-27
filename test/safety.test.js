@@ -10,6 +10,7 @@ import { cleanupLegacyMenubar } from '../src/legacy.js';
 import { isOurLauncher, installLauncherApp } from '../src/launcher.js';
 import { runningCommands, codexBusy } from '../src/busy.js';
 import { isOwnedApp, readPlistString } from '../src/ownership.js';
+import * as appProcesses from '../src/app.js';
 
 const HOME = os.homedir();
 const APP = path.join(HOME, 'Applications', 'ChatGPT Usage.app');
@@ -212,3 +213,99 @@ test('explicit confirmation after waiting can restart the app', async () => {
   assert.equal(h.calls.quits, 1);
   assert.equal(h.calls.launches, 1);
 });
+
+const startSource = commandsSource.slice(commandsSource.indexOf('export async function start('), commandsSource.indexOf('\nconst LOCK =')).replace('export async function', 'async function');
+async function lifecycleHarness({ knownApp = true } = {}) {
+  const calls = { stopped: 0, removed: 0, released: 0, scans: 0 };
+  let open = true, pids = [42], poll;
+  const app = knownApp ? { name: 'Synthetic', path: '/Applications/Synthetic.app' } : null;
+  const context = {
+    sidebarConfig: () => ({ debugPort: 9222 }), flag: () => true,
+    acquireLock: () => true, releaseLock: () => { calls.released++; },
+    ensureDebugApp: async () => app, getAppPids: () => pids, isRunning: () => !!pids?.length,
+    findCodexBin: () => null, widgetSource: () => '', CANCELLED: Symbol(), log() {},
+    UsageInsights: class { on() {} payload() {} stop() {} },
+    UsageSync: class { on() {} async start() {} payload() {} refresh() {} stop() {} },
+    Injector: class { async scan() { calls.scans++; } async status() { return []; } async pushAll() {} async removeAll() { calls.removed++; } },
+    isPortOpen: async () => open, setInterval: (fn) => { poll = fn; return 1; }, clearInterval() {},
+    process: { on() {}, exit() { calls.stopped++; } },
+  };
+  vm.runInNewContext(`${startSource};globalThis.run=start`, context);
+  await context.run();
+  return { calls, poll: async (nextOpen, nextPids = pids) => { open = nextOpen; pids = nextPids; await poll(); } };
+}
+
+test('temporary debugger failures do not remove the widget while the same app is alive', async () => {
+  const h = await lifecycleHarness();
+  await h.poll(false); await h.poll(false); await h.poll(false);
+  assert.equal(h.calls.stopped, 0);
+  assert.equal(h.calls.removed, 0);
+  await h.poll(true);
+  assert.equal(h.calls.scans, 2, 'recovery resumes injection without restarting the app');
+});
+
+test('unknown process state cannot confirm an app exit', async () => {
+  const h = await lifecycleHarness();
+  await h.poll(false, null); await h.poll(false, null);
+  assert.equal(h.calls.stopped, 0);
+  assert.equal(h.calls.released, 0);
+});
+
+test('two confirmed app exits still stop the component and release its lock', async () => {
+  const h = await lifecycleHarness();
+  await h.poll(false, []); assert.equal(h.calls.stopped, 0);
+  await h.poll(false, []);
+  assert.equal(h.calls.stopped, 1);
+  assert.equal(h.calls.removed, 1);
+  assert.equal(h.calls.released, 1);
+});
+
+test('a replacement app without debugging releases the old component lock', async () => {
+  const h = await lifecycleHarness();
+  await h.poll(false, [84]); await h.poll(false, [84]);
+  assert.equal(h.calls.stopped, 1);
+  assert.equal(h.calls.released, 1);
+});
+
+test('a replacement debug app becomes the new process baseline', async () => {
+  const h = await lifecycleHarness();
+  await h.poll(true, [84]); await h.poll(false, [84]); await h.poll(false, [84]);
+  assert.equal(h.calls.stopped, 0);
+  await h.poll(true, [84]); assert.equal(h.calls.scans, 3);
+});
+
+test('unknown observations break the consecutive exit confirmation sequence', async () => {
+  const h = await lifecycleHarness();
+  await h.poll(false, []); await h.poll(false, null); await h.poll(false, []);
+  assert.equal(h.calls.stopped, 0);
+  await h.poll(false, []); assert.equal(h.calls.stopped, 1);
+});
+
+test('an unidentified app is kept waiting rather than inferred to have quit', async () => {
+  const h = await lifecycleHarness({ knownApp: false });
+  await h.poll(false); await h.poll(false);
+  assert.equal(h.calls.stopped, 0);
+});
+
+for (const [name, result, expected] of [
+  ['running app', { status: 0, stdout: '42 /Applications/Synthetic.app/Contents/MacOS/Synthetic\n84 /Applications/Synthetic.app/Contents/MacOS/Helper\n' }, [42, 84]],
+  ['unrelated launcher', { status: 0, stdout: '42 /Applications/Other.app/Contents/MacOS/Other\n84 /synthetic/Applications/Synthetic.app/Contents/MacOS/launcher\n' }, []],
+  ['duplicate pid', { status: 0, stdout: '42 /Applications/Synthetic.app/Contents/MacOS/Synthetic\n42 /Applications/Synthetic.app/Contents/MacOS/Synthetic\n' }, [42]],
+  ['confirmed absence', { status: 0, stdout: '1 /sbin/launchd\n' }, []],
+  ['process query failure', { status: 2, stdout: '' }, null],
+  ['spawn failure', { status: null, error: new Error('synthetic failure') }, null],
+  ['empty success', { status: 0, stdout: '' }, null],
+  ['malformed output', { status: 0, stdout: '42 /Applications/Synthetic.app/Contents/MacOS/Synthetic\ninvalid\n' }, null],
+  ['invalid pid', { status: 0, stdout: '0 /Applications/Synthetic.app/Contents/MacOS/Synthetic\n' }, null],
+]) {
+  test(`app process identity distinguishes ${name}`, (t) => {
+    assert.equal(typeof appProcesses.getAppPids, 'function');
+    t.mock.method(childProcess, 'spawnSync', (_bin, args) => {
+      assert.ok(args.includes('pid=,comm='), 'identity uses executable metadata rather than argv matching');
+      return result;
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    assert.deepEqual(appProcesses.getAppPids('/Applications/Synthetic.app'), expected);
+  });
+}

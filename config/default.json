@@ -33,5 +33,13 @@
   "thresholds": {
     "warnRemainingPercent": 25,
     "dangerRemainingPercent": 10
+  },
+  "insights": {
+    "enabled": true,
+    "maxFiles": 500,
+    "maxBytes": 67108864,
+    "maxFileBytes": 4194304,
+    "minRefreshMs": 30000,
+    "pricing": {}
   }
 }

@@ -1,7 +1,7 @@
 // 注入到 Codex 主窗口的组件脚本（在页面里运行，不能使用 Node API）
 // 运行前会在前面拼接：window.__codexUsageConfig = {...}
 (() => {
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.4';
   if (window.__codexUsageCountdown && window.__codexUsageCountdown.version === VERSION) return;
   if (window.__codexUsageCountdown) window.__codexUsageCountdown.destroy();
 
@@ -62,6 +62,8 @@
     return (f) => lut[Math.round(Math.max(0, Math.min(1, f)) * 100)];
   })();
 
+  let insightsView = null, activeTab = 'quota', popAnchorRatio = 0.5;
+  let widthTargets = [];
   let state = null; // { windows, syncedAt, status, error, retryAt }
   let lastPushAt = 0; // 最近一次收到同步程序推送的时间，用于判断同步程序是否还在运行
   const helperAlive = () => lastPushAt && now() - lastPushAt < 120000;
@@ -154,9 +156,16 @@
     .sep { width:70%; height:1px; background:var(--line); margin-top:2px; }
     .s-ok { stroke:var(--ok); } .s-warn { stroke:var(--warn); } .s-danger { stroke:var(--danger); } .s-stale { stroke:var(--stale); }
     .b-ok { background:var(--ok); } .b-warn { background:var(--warn); } .b-danger { background:var(--danger); } .b-stale { background:var(--stale); }
-    .pop { position:fixed; inset:auto; margin:0; z-index:2147483000; width:240px; background:var(--card); border:1px solid var(--cardborder); border-radius:14px; padding:16px 16px 12px; box-shadow:0 8px 28px rgba(0,0,0,.14); color:var(--fg); }
-    .pop[hidden] { display:none; }
-    .hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:14px; font-weight:600; }
+    .pop { position:fixed; inset:auto; margin:0; z-index:2147483000; width:260px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; background:var(--card); border:1px solid var(--cardborder); border-radius:14px; padding:12px; box-shadow:0 8px 28px rgba(0,0,0,.14); color:var(--fg); }
+    .pop[hidden], .quota-pane[hidden], .insights-pane[hidden] { display:none; }
+    :host([data-view="insights"]) .pop { display:flex; flex-direction:column; max-height:min(460px, calc(100vh - 16px)); overflow:hidden; }
+    :host([data-view="insights"]) .hd, :host([data-view="insights"]) .tabs { flex-shrink:0; }
+    .hd { margin-bottom:8px; }
+    .tabs { margin-bottom:8px; }
+    .tabs { display:flex; gap:6px; margin-bottom:8px; padding:3px; background:var(--btnhover); border-radius:9px; }
+    .tabs button { flex:1; border:0; border-radius:6px; background:transparent; color:var(--muted); font:inherit; font-size:12px; padding:6px; cursor:pointer; }
+    .tabs button[aria-selected="true"] { color:var(--fg); background:var(--card); box-shadow:0 1px 4px rgba(0,0,0,.08); }
+    .hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:14px; font-weight:600; }
     .x { border:0; background:transparent; color:var(--muted); font-size:16px; width:24px; height:24px; border-radius:6px; cursor:pointer; line-height:1; }
     .x:hover { background:var(--btnhover); color:var(--fg); }
     .blk { padding:4px 0 12px; }
@@ -242,12 +251,29 @@
     root.innerHTML = `<style>${CSS}</style>
       <div class="rail" role="button" tabindex="0" aria-label="查看剩余额度"></div>
       <div class="pop" popover="manual" hidden role="dialog" aria-label="剩余额度">
-        <div class="hd"><span>剩余额度</span><button class="x" aria-label="关闭">×</button></div>
-        <div class="body"></div><div class="sty"><span>样式</span>${Object.entries(STYLES).map(([k, v]) => `<button data-style="${k}">${v}</button>`).join('')}</div><div class="sty tm"><span>时间</span>${Object.entries(TIME_MODES).map(([k, v]) => `<button data-time="${k}">${v}</button>`).join('')}</div><div class="ftw"><div class="ft"></div><button class="rf" title="立即同步一次（不影响自动同步）">刷新</button></div>
+        <div class="hd"><span class="hd-title">剩余额度</span><button class="x" aria-label="关闭">×</button></div>
+        <div class="tabs" role="tablist" aria-label="额度与统计"><button type="button" role="tab" data-tab="quota" aria-selected="true" aria-controls="usage-quota">额度</button><button type="button" role="tab" data-tab="insights" tabindex="-1" aria-selected="false" aria-controls="usage-insights">用量统计</button></div><section class="quota-pane" id="usage-quota" role="tabpanel"><div class="body"></div><div class="sty"><span>样式</span>${Object.entries(STYLES).map(([k, v]) => `<button data-style="${k}">${v}</button>`).join('')}</div><div class="sty tm"><span>时间</span>${Object.entries(TIME_MODES).map(([k, v]) => `<button data-time="${k}">${v}</button>`).join('')}</div><div class="ftw"><div class="ft"></div><button class="rf" title="立即同步一次（不影响自动同步）">刷新</button></div></section><section class="insights-pane" id="usage-insights" role="tabpanel" hidden></section>
       </div>`;
+    const pane = root.querySelector('.insights-pane');
+    if (typeof window.__codexUsageCreateInsights === 'function') {
+      insightsView = window.__codexUsageCreateInsights(pane, {
+        onRequest: () => { if (typeof window.__codexUsageInsights === 'function') window.__codexUsageInsights(''); },
+        onResize: () => { if (popOpen) placePop(); },
+        refreshMs: CFG.insightsRefreshMs,
+      });
+      insightsView.update(state && state.insights);
+    } else pane.textContent = '统计视图暂不可用，请重新启动组件。';
+    root.querySelectorAll('[data-tab]').forEach((button) => {
+      button.addEventListener('click', (e) => { e.stopPropagation(); selectTab(button.dataset.tab); });
+      button.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault(); selectTab(activeTab === 'quota' ? 'insights' : 'quota');
+        root.querySelector(`[data-tab="${activeTab}"]`).focus();
+      });
+    });
     const rail = root.querySelector('.rail');
-    rail.addEventListener('click', (e) => { e.stopPropagation(); togglePop(); });
-    rail.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePop(); } });
+    rail.addEventListener('click', (e) => { e.stopPropagation(); togglePop(undefined, e.target.closest?.('.w') || rail); });
+    rail.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePop(undefined, rail); } });
     root.querySelector('.x').addEventListener('click', (e) => { e.stopPropagation(); togglePop(false); });
     root.querySelector('.rf').addEventListener('click', (e) => { e.stopPropagation(); manualRefresh(); });
     root.querySelectorAll('.sty button[data-style]').forEach((b) => b.addEventListener('click', (e) => {
@@ -457,16 +483,75 @@
     if (popOpen) placePop();
   }
 
-  function placePop() {
-    const pop = root.querySelector('.pop');
-    const r = host.getBoundingClientRect();
-    const h = pop.offsetHeight || 300;
-    pop.style.left = `${Math.round(r.right + 10)}px`;
-    pop.style.top = `${Math.round(Math.max(8, Math.min(innerHeight - h - 8, r.bottom - h)))}px`;
+  function sidebarReference(scale = 1) {
+    const container = host.closest?.('nav, aside, [role="navigation"]');
+    const suitable = (element) => {
+      if (element?.matches?.('main, [role="main"]') || element?.querySelector?.('main, [role="main"]')) return false;
+      const r = element?.getBoundingClientRect?.();
+      return r && r.width / scale >= 180 && r.width / scale <= 480 && r.height / scale >= 120;
+    };
+    if (suitable(container)) return { reference: container, container };
+    const reference = Array.from(container?.parentElement?.children || []).find(e => e !== container && suitable(e));
+    return { reference: reference || null, container: container || null };
   }
 
-  function togglePop(force) {
+  function observeWidth(reference, container) {
+    if (!resizeObs) return;
+    // A hidden adjacent sidebar has zero width; keep observing it so showing it
+    // can restore the measured width without waiting for the periodic tick.
+    const previous = widthTargets.find(e => e !== host && e !== container && e !== container?.parentElement
+      && e.isConnected && e.parentElement === container?.parentElement);
+    const targets = [...new Set([host, reference || previous, container, container?.parentElement].filter(Boolean))];
+    if (targets.length === widthTargets.length && targets.every((e, i) => e === widthTargets[i])) return;
+    resizeObs.disconnect(); widthTargets = targets;
+    for (const e of targets) resizeObs.observe(e);
+  }
+
+  function placePop() {
+    const pop = root.querySelector('.pop');
+    const r = root.querySelector('.rail').getBoundingClientRect();
+    const anchorY = r.top + r.height * popAnchorRatio;
+    // The host can apply CSS zoom: client rectangles and CSS inset pixels then
+    // use different scales, even for a native top-layer popover.
+    const before = pop.getBoundingClientRect?.();
+    const ratioX = before?.width > 0 && pop.offsetWidth > 0 ? before.width / pop.offsetWidth : 1;
+    const ratioY = before?.height > 0 && pop.offsetHeight > 0 ? before.height / pop.offsetHeight : 1;
+    const scaleX = Number.isFinite(ratioX) && ratioX > 0 ? ratioX : 1;
+    const scaleY = Number.isFinite(ratioY) && ratioY > 0 ? ratioY : 1;
+    const { reference, container } = sidebarReference(scaleX);
+    const desiredWidth = reference ? reference.getBoundingClientRect().width / scaleX : 260;
+    pop.style.width = `${desiredWidth}px`;
+    observeWidth(reference, container);
+    pop.style.maxWidth = `${Math.max(1, innerWidth - 16) / scaleX}px`;
+    pop.style.maxHeight = `${Math.max(1, Math.min(innerHeight - 16, activeTab === 'insights' ? 460 : Infinity)) / scaleY}px`;
+    const bounds = pop.getBoundingClientRect?.();
+    const h = bounds?.height || pop.offsetHeight || 300;
+    const width = bounds?.width || pop.offsetWidth || 260;
+    const left = Math.max(8, Math.min(innerWidth - width - 8, r.right + 10));
+    const top = Math.max(8, Math.min(innerHeight - h - 8, anchorY - h / 2));
+    pop.style.left = `${Math.round(left / scaleX)}px`;
+    pop.style.top = `${Math.round(top / scaleY)}px`;
+  }
+
+  function selectTab(tab) {
+    activeTab = tab === 'insights' ? 'insights' : 'quota';
+    host.setAttribute('data-view', activeTab);
+    root.querySelector('.quota-pane').hidden = activeTab !== 'quota';
+    root.querySelector('.insights-pane').hidden = activeTab !== 'insights';
+    root.querySelector('.hd-title').textContent = activeTab === 'quota' ? '剩余额度' : '用量洞察';
+    root.querySelector('.pop').setAttribute('aria-label', activeTab === 'quota' ? '剩余额度' : '用量洞察');
+    root.querySelectorAll('[data-tab]').forEach((b) => { const selected = b.dataset.tab === activeTab; b.setAttribute('aria-selected', String(selected)); b.tabIndex = selected ? 0 : -1; });
+    if (insightsView) { if (activeTab === 'insights' && popOpen) insightsView.activate(); else insightsView.deactivate(); }
+    if (popOpen) placePop();
+  }
+
+  function togglePop(force, source = null) {
     popOpen = force === undefined ? !popOpen : force;
+    if (popOpen && source?.getBoundingClientRect) {
+      const rail = root.querySelector('.rail').getBoundingClientRect();
+      const r = source.getBoundingClientRect();
+      popAnchorRatio = rail.height > 0 ? Math.max(0, Math.min(1, (r.top + r.height / 2 - rail.top) / rail.height)) : 0.5;
+    }
     const pop = root.querySelector('.pop');
     if (popOpen) pop.hidden = false;
     // 顶层弹窗不受侧栏的 contain:paint / overflow 裁剪，收起侧栏时也可显示。
@@ -474,6 +559,7 @@
       if (popOpen && !pop.matches(':popover-open')) pop.showPopover();
       else if (!popOpen && pop.matches(':popover-open')) pop.hidePopover();
     }
+    if (insightsView) { if (popOpen && activeTab === 'insights') insightsView.activate(); else insightsView.deactivate(); }
     if (popOpen) placePop();
     else pop.hidden = true;
   }
@@ -521,8 +607,12 @@
     resizeObs = new ResizeObserver(() => {
       const compact = host.getBoundingClientRect().width < 48;
       if (compact !== host.hasAttribute('data-compact')) { host.toggleAttribute('data-compact', compact); tick(); }
+      else if (popOpen) placePop();
     });
-    resizeObs.observe(host);
+    widthTargets = [];
+    const scale = host.offsetWidth > 0 ? host.getBoundingClientRect().width / host.offsetWidth : 1;
+    const sizing = sidebarReference(Number.isFinite(scale) && scale > 0 ? scale : 1);
+    observeWidth(sizing.reference, sizing.container);
   }
 
   function start() {
@@ -543,6 +633,7 @@
       refreshDone();
       const prevCount = state && state.windows ? state.windows.length : -1;
       state = payload;
+      if (insightsView) insightsView.update(payload && payload.insights);
       const count = payload && payload.windows ? payload.windows.length : 0;
       // 窗口数量变化（例如只有每周额度的套餐），或没有任何额度窗口时，重建结构
       if (count !== prevCount || count === 0) renderStructure(); else tick();
@@ -551,8 +642,10 @@
       return { mounted: !!(host && host.isConnected), anchorFound: !!findAnchor(), hasData: !!(state && state.syncedAt) };
     },
     destroy() {
+      if (insightsView) insightsView.destroy();
       if (observer) observer.disconnect();
       if (resizeObs) resizeObs.disconnect();
+      widthTargets = [];
       clearInterval(timer);
       document.removeEventListener('click', onDocClick, true);
       document.removeEventListener('keydown', onKey, true);

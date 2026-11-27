@@ -38,17 +38,22 @@ export function findApp(names) {
 
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// [] confirms absence; null means the process query could not establish it.
+export function getAppPids(appPath) {
+  const r = spawnSync('/bin/ps', ['-axww', '-o', 'pid=,comm='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (r.error || r.status !== 0) return null;
+  const output = r.stdout?.toString().trim();
+  if (!output) return null;
+  const rows = output.split('\n').map(line => line.trim().match(/^(\d+)\s+(.+)$/));
+  if (rows.some(row => !row || !Number.isSafeInteger(Number(row[1])) || Number(row[1]) < 1)) return null;
+  const prefix = path.join(appPath, 'Contents', 'MacOS') + '/';
+  return [...new Set(rows.filter(row => row[2].startsWith(prefix)).map(row => Number(row[1])))];
+}
+
 export function isRunning(appPath) {
   // 从行首精确匹配，避免把 ~/Applications 下的同名启动器误认为原应用
   const r = spawnSync('/usr/bin/pgrep', ['-f', `^${reEscape(path.join(appPath, 'Contents', 'MacOS'))}/`]);
   return r.status === 0;
-}
-
-// Codex 主进程的 PID（最早启动的那个），找不到返回 null
-export function mainPid(appPath) {
-  const r = spawnSync('/usr/bin/pgrep', ['-o', '-f', `^${reEscape(path.join(appPath, 'Contents', 'MacOS'))}/`], { encoding: 'utf8' });
-  const pid = Number(String(r.stdout || '').trim().split('\n')[0]);
-  return r.status === 0 && pid ? pid : null;
 }
 
 export function bundleId(appPath) {

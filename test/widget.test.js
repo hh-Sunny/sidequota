@@ -17,13 +17,14 @@ assert.notEqual(source, original, 'The widget IIFE must be available to the VM')
 
 function widget({ config = {}, stored = {}, storageError = false } = {}) {
   let clock = 1_000_000;
+  const observed = new Set();
   class Clock extends Date {
     static now() { return clock; }
   }
   const context = vm.createContext({
     window: { __codexUsageConfig: config },
     document: { readyState: 'loading', addEventListener() {}, querySelector: () => ({ parentElement: { before: () => { host.isConnected = true; } } }) },
-    ResizeObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe(element) { observed.add(element); } disconnect() { observed.clear(); } },
     localStorage: {
       getItem(key) {
         if (storageError) throw new Error('Storage unavailable');
@@ -58,12 +59,13 @@ function widget({ config = {}, stored = {}, storageError = false } = {}) {
     matches(selector) { return selector === ':popover-open' && this.topLayer; },
   };
   const nodes = { '.rail': rail, '.rail .cd': cd, '.body': {}, '.ft': {}, '.rf': {}, '.pop': pop };
-  const host = { isConnected: true, setAttribute() {}, getBoundingClientRect: () => ({ right: 48, bottom: 650 }) };
+  const host = { isConnected: true, setAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 420, right: 48, bottom: 650, width: 48, height: 230 }) };
+  rail.getBoundingClientRect = host.getBoundingClientRect;
   api.setNodes(host, {
     querySelector: (selector) => nodes[selector] ?? null,
     querySelectorAll: () => [],
   });
-  return { api, nodes, cd, host, update: context.window.__codexUsageCountdown.update,
+  return { api, nodes, cd, host, observed, update: context.window.__codexUsageCountdown.update,
     setClock: (value) => { clock = value; } };
 }
 
@@ -213,4 +215,82 @@ test('remount after native popup dismissal lets the first click reopen details',
   api.togglePop();
   assert.equal(nodes['.pop'].hidden, false);
   assert.equal(nodes['.pop'].topLayer, true);
+});
+
+
+test('details align vertically to the quota item that opened them', () => {
+  const { api, nodes } = widget();
+  api.togglePop(true, { getBoundingClientRect: () => ({ top: 440, bottom: 480, height: 40 }) });
+  assert.equal(nodes['.pop'].style.top, '320px');
+  assert.equal(nodes['.pop'].style.left, '58px');
+});
+
+test('keyboard opening aligns to the rail centre and clamps within the viewport', () => {
+  const { api, nodes } = widget();
+  api.togglePop(true);
+  assert.equal(nodes['.pop'].style.top, '395px');
+  api.togglePop(false);
+  api.togglePop(true, { getBoundingClientRect: () => ({ top: 635, bottom: 650, height: 15 }) });
+  assert.equal(nodes['.pop'].style.top, '432px');
+});
+
+for (const [zoom, top, left] of [[0.9, '371px', '64px'], [1.25, '228px', '46px']]) {
+  test(`popover coordinates compensate for ancestor zoom ${zoom}`, () => {
+    const { api, nodes } = widget();
+    nodes['.pop'].getBoundingClientRect = () => ({ width: 240 * zoom, height: 280 * zoom });
+    api.togglePop(true, { getBoundingClientRect: () => ({ top: 440, bottom: 480, height: 40 }) });
+    assert.equal(nodes['.pop'].style.top, top);
+    assert.equal(nodes['.pop'].style.left, left);
+  });
+}
+
+test('collapsed sidebar uses a compact shared fallback width', () => {
+  const {api,nodes}=widget();api.togglePop(true);
+  assert.equal(nodes['.pop'].style.width,'260px');
+});
+
+for (const width of [220,240,300]) {
+  test(`popup follows an expanded sidebar width of ${width}`, () => {
+    const {api,nodes,host}=widget();
+    const sidebar={tagName:'ASIDE',getBoundingClientRect:()=>({width,height:700})};
+    host.closest=()=>sidebar;
+    api.togglePop(true);
+    assert.equal(nodes['.pop'].style.width,`${width}px`);
+  });
+}
+
+test('a narrow icon nav uses its adjacent conversation panel rather than the main content', () => {
+  const {api,nodes,host}=widget();
+  const panel={getBoundingClientRect:()=>({width:308,height:700})};
+  const main={getBoundingClientRect:()=>({width:1000,height:700})};
+  const nav={tagName:'NAV',getBoundingClientRect:()=>({width:52,height:700})};
+  nav.parentElement={children:[nav,panel,main]};host.closest=()=>nav;
+  api.togglePop(true);
+  assert.equal(nodes['.pop'].style.width,'308px');
+});
+
+test('a narrow semantic main beside the icon nav is not treated as a sidebar', () => {
+  const {api,nodes,host}=widget();
+  const main={matches:()=>true,getBoundingClientRect:()=>({width:308,height:700})};
+  const nav={tagName:'NAV',getBoundingClientRect:()=>({width:52,height:700})};
+  nav.parentElement={children:[nav,main]};host.closest=()=>nav;
+  api.togglePop(true);
+  assert.equal(nodes['.pop'].style.width,'260px');
+});
+
+test('a hidden sibling stays observed until detached so it can restore the popup width', () => {
+  const {api,nodes,host,observed}=widget();
+  let width=308;
+  const panel={isConnected:true,getBoundingClientRect:()=>({width,height:700})};
+  const nav={getBoundingClientRect:()=>({width:52,height:700})};
+  const parent={children:[nav,panel]};nav.parentElement=panel.parentElement=parent;
+  host.closest=()=>nav;host.isConnected=false;api.ensureMounted();
+  assert.ok(observed.has(panel));
+  width=0;api.togglePop(true);
+  assert.equal(nodes['.pop'].style.width,'260px');
+  assert.ok(observed.has(panel),'hidden sidebar must still notify when it becomes visible');
+  width=240;api.togglePop(true);
+  assert.equal(nodes['.pop'].style.width,'240px');
+  panel.isConnected=false;parent.children=[nav];api.togglePop(true);
+  assert.ok(!observed.has(panel),'detached sidebar must be released');
 });
