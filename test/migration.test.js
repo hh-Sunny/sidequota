@@ -121,6 +121,7 @@ function legacyClone(home, name = 'chatgpt-usage-visualizer') {
   fs.mkdirSync(dir);
   git(dir, 'init', '--quiet');
   writeJson(path.join(dir, 'package.json'), { name, version: '0.6.0' });
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n.DS_Store\n'); // what the old repositories ignored
   git(dir, 'add', '.');
   git(dir, 'commit', '--quiet', '-m', 'initial');
   git(dir, 'remote', 'add', 'origin', remote);
@@ -166,6 +167,84 @@ for (const [name, change] of [
     assert.equal(r.removed.includes(clone), false);
   });
 }
+
+// QA-18: ignored files are in no commit, so they would be lost with the clone. Only what the old
+// repositories ignored themselves (node_modules/, .DS_Store) may go.
+const pushAll = (dir) => { git(dir, 'push', '--quiet', 'origin', 'HEAD:main'); git(dir, 'fetch', '--quiet', 'origin'); };
+for (const [name, change] of [
+  ['a private file listed in .git/info/exclude', (dir) => {
+    fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), 'secret.txt\n');
+    fs.writeFileSync(path.join(dir, 'secret.txt'), 'mine');
+  }],
+  ['a private folder listed in .git/info/exclude', (dir) => {
+    fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), 'notes/\n');
+    fs.mkdirSync(path.join(dir, 'notes'));
+    fs.writeFileSync(path.join(dir, 'notes', 'todo.md'), 'mine');
+  }],
+  ['a file ignored by the user\'s global excludes file', (dir) => {
+    const global = path.join(HOME, 'global-gitignore');
+    fs.writeFileSync(global, '*.local\n');
+    git(dir, 'config', 'core.excludesFile', global);
+    fs.writeFileSync(path.join(dir, 'settings.local'), 'mine');
+  }],
+  ['a file ignored by another committed pattern', (dir) => {
+    fs.appendFileSync(path.join(dir, '.gitignore'), '.env\n');
+    git(dir, 'commit', '--quiet', '-am', 'ignore .env');
+    pushAll(dir);
+    fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=mine');
+  }],
+  ['an ignored private file next to node_modules/ and .DS_Store', (dir) => {
+    fs.mkdirSync(path.join(dir, 'node_modules', 'dep'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'node_modules', 'dep', 'index.js'), '');
+    fs.writeFileSync(path.join(dir, '.DS_Store'), '');
+    fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), 'secret.txt\n');
+    fs.writeFileSync(path.join(dir, 'secret.txt'), 'mine');
+  }],
+]) {
+  test(`QA-18: purge keeps a legacy clone with ${name}`, () => {
+    reset();
+    const clone = legacyClone(HOME);
+    assert.equal(isDisposableClone(clone), true, 'disposable before the change');
+    change(clone);
+    const r = purgeLegacy();
+    assert.deepEqual(r.kept, [clone]);
+    assert.equal(r.removed.includes(clone), false);
+    assert.ok(fs.existsSync(path.join(clone, 'package.json')), 'clone untouched');
+  });
+}
+
+test('QA-18: node_modules/ (at any depth) and .DS_Store files alone do not keep a clone', () => {
+  reset();
+  const clone = legacyClone(HOME);
+  for (const f of ['node_modules/dep/lib/index.js', 'node_modules/.DS_Store', 'tools/demo/node_modules/x/y.js', '.DS_Store', 'tools/.DS_Store']) {
+    fs.mkdirSync(path.dirname(path.join(clone, f)), { recursive: true });
+    fs.writeFileSync(path.join(clone, f), '');
+  }
+  assert.equal(isDisposableClone(clone), true);
+  const r = purgeLegacy();
+  assert.deepEqual(r.kept, []);
+  assert.ok(r.removed.includes(clone));
+  assert.equal(fs.existsSync(clone), false);
+});
+
+test('QA-18: the clone is kept when the ignored-files check fails or reports anything else', () => {
+  reset();
+  const clone = legacyClone(HOME);
+  const seen = [];
+  const withStatus = (answer) => (bin, args, opts) => {
+    seen.push(args);
+    return args.includes('status') ? answer(args) : spawnGit(bin, args, opts);
+  };
+  assert.equal(isDisposableClone(clone, { run: withStatus(() => ({ status: 128, stdout: '', stderr: 'fatal' })) }), false);
+  assert.ok(seen.some((a) => a.includes('--ignored=matching') && a.includes('-z')), 'ignored files are part of the check');
+  assert.equal(isDisposableClone(clone, { run: withStatus(() => ({ error: new Error('spawn failed') })) }), false);
+  for (const out of ['!! private.txt\0', '!! .DS_Store \0', '!! node_modules\0', '?? node_modules/x.js\0', '!! a/.DS_Store/\0']) {
+    assert.equal(isDisposableClone(clone, { run: withStatus(() => ({ status: 0, stdout: out })) }), false, JSON.stringify(out));
+  }
+  for (const out of ['', '!! node_modules/\0!! .DS_Store\0!! sub/node_modules/\0!! sub/.DS_Store\0']) {
+    assert.equal(isDisposableClone(clone, { run: withStatus(() => ({ status: 0, stdout: out })) }), true, JSON.stringify(out));
+  }
+});
 
 test('purge keeps a clone when any git command fails, when it has no .git, or when it is not its own repository', () => {
   reset();

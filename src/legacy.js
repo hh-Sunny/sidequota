@@ -119,18 +119,30 @@ function gitEnv(env = process.env) {
 
 const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 
+// Ignored files are in no commit either. Only what the old repositories ignored themselves may
+// be lost with a clone: installed dependencies and Finder metadata (QA-18).
+const isDisposableIgnored = (p) => /(^|\/)node_modules\//.test(p) || /(^|\/)\.DS_Store$/.test(p);
+
 // Is it safe to delete this clone? Only when git proves nothing of the user's would be lost:
-// it is its own repository (not a folder inside another one), has no uncommitted or untracked
-// changes, no commits or tags that no remote has (any branch, or a detached HEAD), and no
+// it is its own repository (not a folder inside another one), has no uncommitted, untracked or
+// ignored files (other than node_modules/ and .DS_Store; .git/info/exclude and global excludes
+// included), no commits or tags that no remote has (any branch, or a detached HEAD), and no
 // stashes. A clone without .git cannot be verified, and any failing git command means "keep".
 export function isDisposableClone(dir, { run = spawnSync } = {}) {
   if (!isPlainDir(dir) || !fs.existsSync(path.join(dir, '.git'))) return false;
   const git = (args) => run('/usr/bin/git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000, env: gitEnv() });
-  const okOut = (r) => (r && !r.error && r.status === 0 ? String(r.stdout || '').trim() : null);
+  const rawOut = (r) => (r && !r.error && r.status === 0 ? String(r.stdout || '') : null);
+  const okOut = (r) => rawOut(r)?.trim() ?? null;
   const top = okOut(git(['rev-parse', '--show-toplevel']));
   if (!top || realOrNull(top) !== realOrNull(dir)) return false;
+  // -z: paths are neither quoted nor trimmed. "matching" lists an ignored directory such as
+  // node_modules/ once instead of every file in it.
+  const status = rawOut(git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching']));
+  if (status === null) return false;
+  for (const entry of status.split('\0').filter(Boolean)) {
+    if (!entry.startsWith('!! ') || !isDisposableIgnored(entry.slice(3))) return false;
+  }
   for (const args of [
-    ['status', '--porcelain', '--untracked-files=all'],
     ['rev-list', 'HEAD', '--branches', '--tags', '--not', '--remotes'],
     ['stash', 'list'],
   ]) {
