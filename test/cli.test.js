@@ -253,3 +253,32 @@ test('widgetSource: config prefix with locale and version, then strings, insight
   assert.match(widgetSource({ ...cfg }, { dir }), /"locale":"auto"/);
   setLocale('en');
 });
+
+test('widgetSource passes today, pace and density from the user config only when they are set', async () => {
+  const base = { mount: {}, thresholds: {}, staleAfterSec: 600, style: 'ring', timeDisplay: 'countdown', insights: {}, locale: 'auto' };
+  const prefix = (cfg) => JSON.parse(widgetSource(cfg).split('\n')[0].replace(/^window\.__sidequotaConfig = /, '').replace(/;$/, ''));
+  const plain = prefix(base);
+  for (const key of ['today', 'pace', 'density']) assert.equal(key in plain, false, `${key} absent: the widget keeps its defaults`);
+  assert.deepEqual((({ today, pace, density }) => ({ today, pace, density }))(prefix({ ...base, today: false, pace: 'off', density: 'compact' })), { today: false, pace: 'off', density: 'compact' });
+  assert.equal('today' in prefix({ ...base, today: null }), false, 'null / objects are not passed');
+  // The defaults file does not decide these (the default for today's tokens is a product decision).
+  const defaults = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'default.json'), 'utf8'));
+  for (const key of ['today', 'pace', 'density']) assert.equal(key in defaults, false);
+
+  // End to end: the injected config with "today": false keeps the rail at M where L would fit.
+  const { createPage, railLayout, loadWidget } = await import('./page-harness.js');
+  const run = (cfg) => {
+    const page = createPage();
+    railLayout(page, { height: 900 });
+    loadWidget(page, prefix(cfg));
+    const now = page.clock.now(), s = now / 1000;
+    page.win.__sidequota.update({ windows: [{ usedPercent: 20, windowMinutes: 300, resetsAt: s + 3600 }, { usedPercent: 40, windowMinutes: 10080, resetsAt: s + 86400 }], syncedAt: now, source: 'app-server', error: null,
+      insights: { status: 'ready', scannedAt: now, timeZone: 'UTC', coverage: {}, ranges: { day: { totals: { totalTokens: 1000 }, daily: [] }, week: { totals: {}, daily: [] } } } });
+    page.clock.advance(1500);
+    return page.win.__sidequota.status().tier;
+  };
+  assert.equal(run(base), 'L');
+  assert.equal(run({ ...base, today: false }), 'M');
+  assert.equal(run({ ...base, density: 'compact' }), 'S');
+  setLocale('en');
+});

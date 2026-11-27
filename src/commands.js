@@ -37,6 +37,11 @@ export function widgetSource(cfg, { dir = path.join(PACKAGE_ROOT, 'src') } = {})
     timeDisplay: cfg.timeDisplay, insightsRefreshMs: Math.min(2147483647, Math.max(30000, minRefresh)),
     locale, version: VERSION,
   };
+  // Display preferences the widget reads from its config. Passed only when the user's config sets
+  // them (booleans or strings; the widget validates the values), so its own defaults apply otherwise.
+  for (const key of ['today', 'pace', 'density']) {
+    if (typeof cfg[key] === 'boolean' || typeof cfg[key] === 'string') injectCfg[key] = cfg[key];
+  }
   const parts = WIDGET_FILES.map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf8'));
   return [`window.${PAGE_CONFIG} = ${JSON.stringify(injectCfg)};`, ...parts].join('\n');
 }
