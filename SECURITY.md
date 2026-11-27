@@ -33,7 +33,7 @@ SideQuota shows its widget by connecting to Codex's **Chromium remote debugging 
 | The helper uses a port only if it belongs to Codex (it serves an `app://-/index.html` page); a different program on the port is never injected into. | `src/cdp.js` (`probeDebugPort`), `src/lifecycle.js` |
 | It connects only to literal loopback WebSocket addresses on the configured port and refuses HTTP redirects. | `src/cdp.js` |
 | The helper keeps no listening socket of its own; it binds 127.0.0.1 only for a moment to test that a port is free. It talks to `codex app-server` over pipes. | `src/port.js`, `src/appServer.js` |
-| The page can call only two bindings, "refresh" and "open usage". Their payload is ignored, calls from other frames or isolated worlds are ignored, and refresh runs at most once per 10 seconds. | `src/cdp.js`, `src/commands.js` |
+| The page can call only two bindings, "refresh" and "open usage". Their payload is ignored, calls identified as coming from another frame or an isolated world are ignored (best effort), and refresh runs at most once per 10 seconds. | `src/cdp.js`, `src/commands.js` |
 | Every debugger call has a timeout, so a frozen page cannot pile up work. | `src/cdp.js` |
 | The widget runs in a Shadow DOM and writes data and translations as text only, never as HTML. | `src/widget.js` |
 | SideQuota never modifies the Codex app bundle or `~/.codex`, and never reads credentials. | `src/install.js`, `src/launcher.js` |
@@ -94,7 +94,7 @@ SideQuota 通过 Codex 的 **Chromium 远程调试端口**（Chrome DevTools Pro
 | 只有确认端口属于 Codex（存在 `app://-/index.html` 页面）时才使用；端口上是其他程序时绝不注入。 | `src/cdp.js`（`probeDebugPort`）、`src/lifecycle.js` |
 | 只连接所配置端口上的字面量回环 WebSocket 地址，拒绝 HTTP 重定向。 | `src/cdp.js` |
 | 后台进程自己不保留任何监听端口，只在确认端口空闲时在 127.0.0.1 上短暂绑定一下。它通过管道与 `codex app-server` 通信。 | `src/port.js`、`src/appServer.js` |
-| 页面只能调用"刷新"和"打开统计"两个绑定。调用携带的内容会被忽略，来自其他 frame 或隔离环境的调用会被忽略，刷新最多每 10 秒一次。 | `src/cdp.js`、`src/commands.js` |
+| 页面只能调用"刷新"和"打开统计"两个绑定。调用携带的内容会被忽略，能识别出来自其他 frame 或隔离环境的调用会被忽略（尽力而为），刷新最多每 10 秒一次。 | `src/cdp.js`、`src/commands.js` |
 | 所有调试协议调用都有超时，卡住的页面不会让任务越积越多。 | `src/cdp.js` |
 | 组件运行在 Shadow DOM 中，数据和译文只以纯文本写入，从不作为 HTML 写入。 | `src/widget.js` |
 | SideQuota 从不修改 Codex 应用包或 `~/.codex`，也不读取凭证。 | `src/install.js`、`src/launcher.js` |

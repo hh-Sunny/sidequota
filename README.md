@@ -231,7 +231,7 @@ Please read this before installing. Details and how to report a vulnerability: [
 - The port is random (20000–39999) to avoid conflicts with tools that use 9222. **This is not a security measure**: local processes can scan ports.
 - The helper injects only if the port belongs to Codex (it serves an `app://-/index.html` page), and connects only to literal loopback addresses on that port.
 - The helper keeps no listening port of its own (it binds a port on 127.0.0.1 only for a moment, to test that it is free). Its link to `codex app-server` uses pipes.
-- The page can ask the helper for only two things, "refresh" and "open usage", with no arguments. Calls from other frames are ignored and refresh is limited to once per 10 seconds.
+- The page can ask the helper for only two things, "refresh" and "open usage", with no arguments. Calls identified as coming from other frames are ignored, and refresh is limited to once per 10 seconds.
 - The Codex app bundle is never modified. The launcher is a separate app in `~/Applications`.
 
 **Recommendations.** Do not use SideQuota on shared or managed Macs. To turn it off for a while, open the original app from `/Applications`; no debug port is opened then. Quit Codex to close the port. `sidequota doctor` shows the port, whether it is open, and which address and process listen on it; you can also check with:

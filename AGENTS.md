@@ -75,7 +75,7 @@ To find the app name for `--app`:
 ls /Applications ~/Applications 2>/dev/null | grep -i -E 'codex|chatgpt'
 ```
 
-An exit code of 2 together with an `Error:` line and no `INSTALL_RESULT` line means an option was invalid; fix it and run again.
+An exit code of 2 together with an `Error:` (or `错误：`) line and no `INSTALL_RESULT` line means an option was invalid; fix it and run again.
 
 Also note from the output:
 
