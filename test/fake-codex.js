@@ -7,6 +7,7 @@
 //   hang             never answers account/rateLimits/read
 // FAKE_FAIL_FILE: when the file contains "1", reads fail with an error response.
 // FAKE_INIT_FILE: the initialize params are written there (JSON).
+// FAKE_COUNT_FILE: one line is appended per account/rateLimits/read request received.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -27,6 +28,7 @@ rl.on('line', (l) => {
     if (mode === 'request-then-exit') { out({ id: 'srv-1', method: 'item/approval/request', params: {} }); process.exit(0); }
     return;
   }
+  if (m.method === 'account/rateLimits/read' && process.env.FAKE_COUNT_FILE) fs.appendFileSync(process.env.FAKE_COUNT_FILE, 'read\n');
   if (m.method === 'account/rateLimits/read' && (mode === 'hang' || mode === 'exit-after-init')) return;
   if (m.method === 'account/rateLimits/read' && process.env.FAKE_FAIL_FILE && fs.existsSync(process.env.FAKE_FAIL_FILE)
       && fs.readFileSync(process.env.FAKE_FAIL_FILE, 'utf8').trim() === '1') {

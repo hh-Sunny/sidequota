@@ -63,6 +63,35 @@ function sessionsDirExists(dir) {
   try { return fs.statSync(dir).isDirectory(); } catch { return false; }
 }
 
+// The background services wired together: rate-limit sync (app-server, then session logs),
+// local insights and the page injector. start() uses this; tests run the same composition
+// against a fake debugger without launching anything.
+export function createServices({ cfg, port, codexBin, log, debug = false, connect }) {
+  let injector;
+  const insights = new UsageInsights({
+    sessionsDir: cfg.sessionsDir, ...(cfg.insights || {}),
+    minRefreshMs: Math.max(30000, Number.isFinite(cfg.insights?.minRefreshMs) ? cfg.insights.minRefreshMs : 30000),
+  });
+  const sync = new UsageSync({ cfg, codexBin, log, debug, isFocused: () => (injector ? injector.anyFocused() : Promise.resolve(true)) });
+  const insightsTrigger = new SessionInsightsTrigger({ refresh: () => insights.refresh().catch(() => {}) });
+  // The page may call the refresh binding in a loop: at most one manual refresh per 10 s (P2-8).
+  const manualRefresh = throttle(() => sync.refresh('manual'), MANUAL_REFRESH_MIN_MS);
+  injector = new Injector({
+    port,
+    filter: cfg.targetFilter,
+    widgetSource: widgetSource(cfg),
+    getPayload: () => ({ ...sync.payload(), insights: insights.payload() }),
+    log,
+    onRefresh: manualRefresh,
+    onInsights: () => { insightsTrigger.requested(); insights.refresh().catch(() => {}); },
+    connect,
+  });
+  sync.on('change', () => injector.pushAll());
+  insights.on('change', () => injector.pushAll());
+  sync.on('sessions', () => insightsTrigger.sessionsChanged());
+  return { injector, sync, insights, insightsTrigger };
+}
+
 // ---------------------------------------------------------------------------------------------
 // start: the background process (launched by the launcher with --with-app)
 // overrides: system-facing steps of the early phase (tests replace them; see REG-23).
@@ -150,27 +179,7 @@ export async function start(parsed, overrides = {}) {
   if (!codexBin) log(t('log.noCodexBin'));
   if (!sessionsDirExists(cfg.sessionsDir)) log(t('log.noSessionsDir', { dir: cfg.sessionsDir }));
 
-  let injector;
-  const insights = new UsageInsights({
-    sessionsDir: cfg.sessionsDir, ...(cfg.insights || {}),
-    minRefreshMs: Math.max(30000, Number.isFinite(cfg.insights?.minRefreshMs) ? cfg.insights.minRefreshMs : 30000),
-  });
-  const sync = new UsageSync({ cfg, codexBin, log, debug: parsed.flag('debug'), isFocused: () => (injector ? injector.anyFocused() : Promise.resolve(true)) });
-  const insightsTrigger = new SessionInsightsTrigger({ refresh: () => insights.refresh().catch(() => {}) });
-  // The page may call the refresh binding in a loop: at most one manual refresh per 10 s (P2-8).
-  const manualRefresh = throttle(() => sync.refresh('manual'), MANUAL_REFRESH_MIN_MS);
-  injector = new Injector({
-    port,
-    filter: cfg.targetFilter,
-    widgetSource: widgetSource(cfg),
-    getPayload: () => ({ ...sync.payload(), insights: insights.payload() }),
-    log,
-    onRefresh: manualRefresh,
-    onInsights: () => { insightsTrigger.requested(); insights.refresh().catch(() => {}); },
-  });
-  sync.on('change', () => injector.pushAll());
-  insights.on('change', () => injector.pushAll());
-  sync.on('sessions', () => insightsTrigger.sessionsChanged());
+  const { injector, sync, insights, insightsTrigger } = createServices({ cfg, port, codexBin, log, debug: parsed.flag('debug') });
 
   let stopLoop = () => {};
   let shuttingDown = false;
