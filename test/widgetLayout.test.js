@@ -37,10 +37,12 @@ test('ring tier heights stay within a few pixels of the design table', () => {
   const { api } = setup();
   const h = heights(api);
   // DESIGN §3.2 (ring): L 270, M 210, S 146, XS 72; the widget also counts the divider line.
+  // XS (QA-10): the dual ring's inner hole (about 16px) cannot hold "100" at 10px, so its percentage
+  // has its own line under the ring, as in the other styles; XS then matches their maximum (95).
   assert.ok(h.L >= 265 && h.L <= 290, `L ${h.L}`);
   assert.ok(h.M >= 205 && h.M <= 225, `M ${h.M}`);
   assert.ok(h.S >= 140 && h.S <= 165, `S ${h.S}`);
-  assert.ok(h.XS >= 70 && h.XS <= 85, `XS ${h.XS}`);
+  assert.ok(h.XS >= 85 && h.XS <= 95, `XS ${h.XS}`);
   assert.ok(h.L > h.M && h.M > h.S && h.S > h.XS && h.XS > h.P);
   assert.equal(h.P, 0, 'P takes no space when nothing needs attention');
   assert.equal(h.H, 0);
@@ -320,4 +322,91 @@ test('rail strings stay inside 46px at their sizes in both languages', () => {
     for (const n of [0, 999, 999949, 12500000, 2100000000]) fit(L.fmt.tokens(n), 11, 600);
     assert.equal(L.t('rail.stale'), locale === 'en' ? 'Stale' : '已过期');
   }
+});
+
+// ───────────────────────── ring centre text (QA-10) ─────────────────────────
+// The single ring is r 15 with a 3.2 stroke in a 36-unit viewBox, so its inner circle has a radius of
+// 13.4 units. A centred label must keep all four corners of its box (tabular digits, digit height
+// 0.72em) inside that circle, at no less than 10px (9.5px on an extra-narrow rail, DESIGN §3.4).
+const holeRadius = (size) => (15 - 3.2 / 2) * size / 36;
+const ringSizeOf = (ring) => Number((ring.className.match(/\br(\d+)\b/) || [])[1]);
+const REMAINING = [[0, 58], [91, 100], [99.5, 0]]; // 100% and 42%, 9% and 0%, <1% and 100% left
+
+for (const locale of ['zh-CN', 'en']) {
+  test(`QA-10 ${locale}: ring percentages stay inside the inner circle at 0/9/42/100% in L/M/S/XS`, () => {
+    for (const width of [52, 44]) {
+      for (const [used5, usedW] of REMAINING) {
+        const { page, api, resize } = setup({ width, config: { locale }, data: { used5, usedW } });
+        const S = page.win.__sidequotaStrings;
+        const floor = api.compact ? 9.5 : 10;
+        const seen = new Set();
+        for (let H = 1000; H >= 540; H -= 20) {
+          resize({ height: H });
+          seen.add(api.tier);
+          const v = api.view();
+          for (const it of api.items) {
+            const w = v.ws.find((x) => x.key === it.key);
+            if (!w) continue;
+            const where = `${locale}/${width}px/${api.tier}/${w.pctText}`;
+            const aria = it.el.getAttribute('aria-label');
+            // A used-up block may say so in words (rail.item.usedUp); otherwise the full percentage is named.
+            assert.ok(aria.includes(`${w.pctNum}%`) || (w.usedUp && /已用完|used up/.test(aria)), `${where}: aria-label "${aria}" keeps the full value`);
+            const ring = it.el.querySelector('.ring');
+            const pct = ring.querySelector('.pct');
+            const below = it.el.querySelector('.pct2');
+            if (!pct || !pct.textContent) {
+              assert.ok(below, `${where}: a percentage that is not in the ring is shown below it`);
+              assert.equal(below.textContent, w.pctText);
+              continue;
+            }
+            assert.equal(below, null, `${where}: one percentage per block`);
+            assert.ok([w.pctText, w.pctText.replace(/%$/, '')].includes(pct.textContent), `${where}: "${pct.textContent}"`);
+            const size = ringSizeOf(ring);
+            const fs = parseFloat(pct.style.fontSize);
+            const track = parseFloat(pct.style.letterSpacing) || 0;
+            const weight = /t-(warn|danger)/.test(pct.className) ? 600 : 500;
+            const text = pct.textContent;
+            const textW = S.textWidth(text.replace(/\d/g, '0'), fs, weight) + track * fs * text.length;
+            assert.ok(fs >= floor, `${where}: ${fs}px is below the ${floor}px minimum`);
+            assert.ok(Math.hypot(textW / 2, 0.36 * fs) <= holeRadius(size), `${where}: "${text}" at ${fs}px (${textW.toFixed(1)}px wide) overlaps the ${size}px ring`);
+          }
+        }
+        for (const t of ['L', 'M', 'S', 'XS']) assert.ok(seen.has(t), `${locale}/${width}px: ${t} rendered`);
+      }
+    }
+  });
+}
+
+test('QA-10: the % sign is dropped only where it cannot fit, and XS shows the value under the dual ring', () => {
+  const { api, resize } = setup({ data: { used5: 0, usedW: 58 } });
+  const shown = () => [...api.items].map((it) => {
+    const pct = it.el.querySelector('.ring .pct');
+    const below = it.el.querySelector('.pct2');
+    return `${pct && pct.textContent ? pct.textContent : ''}|${below ? below.textContent : ''}`;
+  });
+  const reach = (t) => { for (let H = 1000; H >= 500 && api.tier !== t; H -= 10) resize({ height: H }); assert.equal(api.tier, t); };
+  reach('L');
+  assert.deepEqual(shown().slice(0, 2), ['100|', '42%|'], 'L: "100%" is too wide for the 36px ring; two digits keep the sign');
+  reach('M');
+  assert.deepEqual(shown(), ['100|', '42%|'], 'M: same ring as L');
+  reach('S');
+  assert.deepEqual(shown(), ['100|', '42|'], 'S: the 28px ring shows bare numbers');
+  reach('XS');
+  assert.deepEqual(shown(), ['|42%'], 'XS: the dual ring stays empty; the tightest value is on its own line');
+  assert.equal(api.dock.querySelector('.ring.r34 .pct'), null);
+});
+
+test('QA-10: on an extra-narrow rail the 24px S ring moves its percentage below the ring, and heights account for it', () => {
+  const { api, resize } = setup({ width: 44, data: { used5: 0, usedW: 58 } });
+  assert.equal(api.compact, true);
+  for (let H = 1000; H >= 540 && api.tier !== 'S'; H -= 10) resize({ height: H });
+  assert.equal(api.tier, 'S');
+  for (const it of api.items) {
+    assert.equal(it.el.querySelector('.ring.r24 .pct').textContent, '');
+    assert.ok(it.el.querySelector('.pct2'));
+  }
+  const v = api.view();
+  const normal = setup({ data: { used5: 0, usedW: 58 } }).api;
+  // Two blocks, each 15px taller than with the number inside the ring (28px vs 24px ring: 4px less).
+  assert.equal(api.tierHeight('S', v), normal.tierHeight('S', normal.view()) + 2 * (15 - 4));
 });

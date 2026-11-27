@@ -361,11 +361,12 @@
       case 'skel': return B(6 + 6 + 2 + ringSize(t) + 2 + 6);
       case 'status': return B(6 + lblH(t) + 2 + ringSize(t) + 2 + 13 * (measure(statusText(it.status), 10) > availWidth() ? 2 : 1));
       case 'single': {
+        // 百分比都在图标下方单独一行（双环的内圈放不下，见 dualRing）
         const icon = prefs.style === 'ring' ? (compact ? 30 : 34) : iconHeight('S');
-        return B(6 + icon + 2 + (prefs.style === 'ring' ? 0 : 15) + 13 * linesOf(railTime(it.w)));
+        return B(6 + icon + 2 + 15 + 13 * linesOf(railTime(it.w)));
       }
       case 'win': {
-        const pct = prefs.style === 'ring' ? 0 : 15;
+        const pct = prefs.style === 'ring' && ringPctInside(ringSize(t)) ? 0 : 15;
         const cd = 13 * linesOf(railTime(it.w));
         return B(small(t) ? 6 + lblH(t) + 2 + iconHeight(t) + 2 + pct + cd : 6 + lblH(t) + 2 + iconHeight(t) + 2 + pct + lblH(t) + 2 + cd);
       }
@@ -518,11 +519,11 @@
     .ring { position: relative; flex-shrink: 0; width: 36px; height: 36px; }
     .ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
     .ring .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--fg); }
-    .ring.r28 { width: 28px; height: 28px; } .ring.r28 .pct { font-size: 9.5px; }
+    .ring.r28 { width: 28px; height: 28px; } .ring.r28 .pct { font-size: 10px; }
     .ring.r30 { width: 30px; height: 30px; } .ring.r30 .pct { font-size: 9.5px; }
-    .ring.r24 { width: 24px; height: 24px; } .ring.r24 .pct { font-size: 8.5px; }
-    .ring.r34 { width: 34px; height: 34px; } .ring.r34 .pct { font-size: 9px; font-weight: 600; }
-    .ring.r34.c { width: 30px; height: 30px; } .ring.r34.c .pct { font-size: 8.5px; }
+    .ring.r24 { width: 24px; height: 24px; } .ring.r24 .pct { font-size: 9.5px; }
+    .ring.r34 { width: 34px; height: 34px; }
+    .ring.r34.c { width: 30px; height: 30px; }
     .ring .pct.sym { font-size: 14px; }
     .val { transition: stroke-dashoffset .6s ease, stroke .2s; }
     .s-ok { stroke: var(--ok); } .s-warn { stroke: var(--warn); } .s-danger { stroke: var(--danger); } .s-stale { stroke: var(--stale); } .s-reset { stroke: var(--muted); }
@@ -700,8 +701,29 @@
 
   // ───────────────────────── 图标 ─────────────────────────
   const pt = (r, frac) => { const a = frac * 2 * Math.PI; return [18 + r * Math.sin(a), 18 - r * Math.cos(a)]; };
-  // 圆环：填充 = 剩余，刻度 = 节奏
-  function ringIcon(size, extraCls = '') {
+  // 圆环中心的文字（QA-10）：文字框的四个角都要落在环的内圈以内，并留 0.5px。
+  // 宽度按等宽数字实测（数字换成 0 再量，canvas 不认 tabular-nums），高度取 0.8em（数字高约 0.72em，另含基线偏移）。
+  // 放不下时依次：缩小字号（不低于下限）→ 去掉百分号 → 字距收紧 0.06em。一位数按两位数估，
+  // 同一尺寸的环格式一致（不会一个"9%"、一个"42"）；完整数值始终在 aria-label 和悬停提示里。
+  const RING_HOLE = 15 - 3.2 / 2; // 单环内圈半径（viewBox 36 单位）
+  const pctFloor = () => (compact ? 9.5 : 10); // DESIGN §7.2 最小 10px；极窄栏按 §3.4 为 9.5px
+  function ringLabel(text, size, cls = '') {
+    const floor = pctFloor();
+    const nominal = Math.max(floor, /\bsym\b/.test(cls) ? 14 : size >= 36 ? 10.5 : 10);
+    const weight = /\bt-(warn|danger)\b/.test(cls) ? 600 : 500;
+    const r = RING_HOLE * size / 36 - 0.5;
+    const probe = (s) => s.replace(/<?\d+/, (m) => '0'.repeat(Math.max(2, m.length)));
+    const fits = (s, fs, track) => { const p = probe(s); return Math.hypot((measure(p, fs, weight) + track * fs * p.length) / 2, 0.4 * fs) <= r; };
+    const forms = text.length > 1 && text.endsWith('%') ? [text, text.slice(0, -1)] : [text];
+    for (const f of forms) for (let fs = nominal; fs >= floor; fs -= 0.5) if (fits(f, fs, 0)) return { text: f, size: fs, track: 0, fits: true };
+    const last = forms[forms.length - 1];
+    return { text: last, size: floor, track: -0.06, fits: fits(last, floor, -0.06) };
+  }
+  // 某个尺寸的环能否容纳所有可能的百分比（最宽的是 "100" 和告急加粗的两位数）。
+  // 不能时（XS 双环的内圈、极窄栏 S 档 24px 的环）百分比固定放到环下方一行，布局不随数值跳动。
+  const ringPctInside = (size) => ringLabel('100%', size).fits && ringLabel('88%', size, 't-danger').fits;
+  // 圆环：填充 = 剩余，刻度 = 节奏；fit 为真时中心文字按上面的规则排版（窄栏）
+  function ringIcon(size, extraCls = '', fit = false) {
     const sw = 3.2;
     const track = sv('circle', { class: 'trk', cx: 18, cy: 18, r: 15, fill: 'none', 'stroke-width': sw });
     const val = sv('circle', { class: 'val s-ok', cx: 18, cy: 18, r: 15, fill: 'none', 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-dasharray': RING_C.toFixed(2), 'stroke-dashoffset': RING_C.toFixed(2), transform: 'rotate(-90 18 18)' });
@@ -729,10 +751,19 @@
           svg.append(spin);
         } else if (!on && spin) { spin.remove(); spin = null; }
       },
-      text(value, cls = '') { setText(pct, value); setCls(pct, `pct${cls ? ` ${cls}` : ''}`); },
+      text(value, cls = '') {
+        const lab = fit ? ringLabel(value, size, cls) : null;
+        setText(pct, lab ? lab.text : value);
+        setCls(pct, `pct${cls ? ` ${cls}` : ''}`);
+        if (!lab) return;
+        const fs = `${lab.size}px`, ls = lab.track ? `${lab.track}em` : '';
+        if (pct.style.fontSize !== fs) pct.style.fontSize = fs;
+        if (pct.style.letterSpacing !== ls) pct.style.letterSpacing = ls;
+      },
     };
   }
-  // 双环（XS 档）：外环较长的窗口，内环较短的窗口
+  // 双环（XS 档）：外环较长的窗口，内环较短的窗口。内圈直径只有约 16px，10px 字号连 "100" 都放不下，
+  // 所以中心不放文字，百分比在环下方单独一行（与其他三种样式的 XS 档一致，QA-10）。
   function dualRing() {
     const mk = (r, C) => ({
       trk: sv('circle', { class: 'trk', cx: 18, cy: 18, r, fill: 'none', 'stroke-width': 3 }),
@@ -741,15 +772,14 @@
     });
     const outer = mk(15, RING_C), inner = mk(10, INNER_C);
     const svg = sv('svg', { viewBox: '0 0 36 36', 'aria-hidden': 'true', focusable: 'false' }, outer.trk, inner.trk, outer.val, inner.val);
-    const pct = h('span', { class: 'pct' });
-    const el = h('div', { class: `ring r34${compact ? ' c' : ''}`, 'aria-hidden': 'true' }, svg, pct);
+    const el = h('div', { class: `ring r34${compact ? ' c' : ''}`, 'aria-hidden': 'true' }, svg);
     const set = (ring, w) => {
       if (!w) { setAttr(ring.val, 'visibility', 'hidden'); return; }
       setCls(ring.val, `val s-${w.lv}`);
       setAttr(ring.val, 'stroke-dashoffset', (ring.C * (1 - w.f)).toFixed(2));
       setAttr(ring.val, 'visibility', w.f > 0.001 ? 'visible' : 'hidden');
     };
-    return { el, pct, update(outerW, innerW) { set(outer, outerW); set(inner, innerW); } };
+    return { el, update(outerW, innerW) { set(outer, outerW); set(inner, innerW); } };
   }
   // 沙漏玻璃是收腰的，沙子高度和体积不成正比：按玻璃截面积换算沙面高度
   const SAND_LEVEL = (() => {
@@ -906,8 +936,11 @@
     const name = hidden(h('span', { class: 'lbl' }));
     b.append(name);
     let ring = null, icon = null, pct2 = null;
-    if (prefs.style === 'ring') { ring = ringIcon(ringSize(t)); b.append(ring.el); }
-    else { icon = styleIcon(prefs.style, smallTier); pct2 = hidden(h('span', { class: 'pct2' })); b.append(icon.el, pct2); }
+    if (prefs.style === 'ring') {
+      ring = ringIcon(ringSize(t), '', true);
+      b.append(ring.el);
+      if (!ringPctInside(ringSize(t))) { pct2 = hidden(h('span', { class: 'pct2' })); b.append(pct2); }
+    } else { icon = styleIcon(prefs.style, smallTier); pct2 = hidden(h('span', { class: 'pct2' })); b.append(icon.el, pct2); }
     const tl = smallTier ? null : hidden(h('span', { class: 'lbl' }));
     if (tl) b.append(tl);
     const cd = hidden(h('span', { class: 'cd' }));
@@ -919,11 +952,11 @@
         const x = nv.ws.find((y) => y.key === w.key) || w;
         fitText(name, x.label, smallTier ? 10 : compact ? 10 : 11);
         if (ring) {
-          ring.fill(x.f, x.lv); ring.spin(x.resetting); ring.text(x.pctText, tClass(x.lv));
+          ring.fill(x.f, x.lv); ring.spin(x.resetting);
+          if (!pct2) ring.text(x.pctText, tClass(x.lv));
           ring.pace(prefs.pace === 'on' ? x.pace : null);
-        } else {
-          icon.update(x); setText(pct2, x.pctText); setCls(pct2, `pct2${tClass(x.lv) ? ` ${tClass(x.lv)}` : ''}`);
-        }
+        } else icon.update(x);
+        if (pct2) { setText(pct2, x.pctText); setCls(pct2, `pct2${tClass(x.lv) ? ` ${tClass(x.lv)}` : ''}`); }
         if (tl) fitText(tl, timeLabel(), compact ? 10 : 11);
         fitText(cd, railTime(x), compact ? 9.5 : 10, x.usedUp ? 700 : 400);
         setCls(cd, `cd${x.usedUp ? ' bold' : ''}`);
@@ -936,9 +969,10 @@
   function buildSingle(it) {
     const w = it.w;
     const b = itemButton(w.key, L.t('rail.item.pair', { a: shortAria(w), b: it.other ? shortAria(it.other) : '' }));
-    let dual = null, icon = null, pct2 = null;
-    if (prefs.style === 'ring') { dual = dualRing(); b.append(dual.el); }
-    else { icon = styleIcon(prefs.style, true); pct2 = hidden(h('span', { class: 'pct2' })); b.append(icon.el, pct2); }
+    let dual = null, icon = null;
+    if (prefs.style === 'ring') dual = dualRing(); else icon = styleIcon(prefs.style, true);
+    const pct2 = hidden(h('span', { class: 'pct2' }));
+    b.append(dual ? dual.el : icon.el, pct2);
     const cd = hidden(h('span', { class: 'cd' }));
     b.append(cd);
     return {
@@ -950,10 +984,8 @@
           const longer = other && (other.minutes || 0) > (x.minutes || 0) ? other : x;
           const shorter = longer === x ? other : x;
           dual.update(longer, shorter);
-          setText(dual.pct, x.pctText); setCls(dual.pct, `pct${tClass(x.lv) ? ` ${tClass(x.lv)}` : ''}`);
-        } else {
-          icon.update(x); setText(pct2, x.pctText); setCls(pct2, `pct2${tClass(x.lv) ? ` ${tClass(x.lv)}` : ''}`);
-        }
+        } else icon.update(x);
+        setText(pct2, x.pctText); setCls(pct2, `pct2${tClass(x.lv) ? ` ${tClass(x.lv)}` : ''}`);
         fitText(cd, railTime(x), compact ? 9.5 : 10, x.usedUp ? 700 : 400);
         setCls(cd, `cd${x.usedUp ? ' bold' : ''}`);
         maybePulse(x, dual ? dual.el : icon.el);
@@ -986,7 +1018,7 @@
     const kind = it.status;
     const b = itemButton(`status-${kind}`, L.t('rail.item.status', { text: statusText(kind) }));
     const name = hidden(h('span', { class: 'lbl' }));
-    const ring = ringIcon(ringSize(t));
+    const ring = ringIcon(ringSize(t), '', true);
     const st = hidden(h('span', { class: `st${kind === 'failed' ? ' err' : ''}` }));
     b.append(name, ring.el, st);
     return {
