@@ -239,21 +239,28 @@ export function mountReport(list) {
 
 const describe = (snap) =>toDisplayWindows(snap).map((w) => t('cli.windowLeft', { label: w.label, pct: Math.round(100 - w.usedPercent) })).join(t('cli.listSep')) || t('cli.noWindows');
 
-export async function doctor(parsed) {
+// overrides: every system-facing lookup (tests run doctor against fakes in a sandbox HOME).
+export async function doctor(parsed, overrides = {}) {
+  const d = {
+    out: (line) => console.log(line), findApp, findCodexBin, createClient: (bin, opts) => new AppServerClient(bin, opts),
+    readLatestFromSessions, codexDebugSession, probeDebugPort, listeners, evaluateInMainWindows,
+    backendAlive: (lock) => isAlive(lock.pid) && isBackendPid(lock.pid, { notAfter: lock.createdAt }),
+    findInstalledLaunchers, readLauncherInfo, ...overrides,
+  };
   const cfg = buildConfig(parsed);
   const P = paths();
-  const ok = (b, m) => console.log(`${b === null ? '·' : b ? '✓' : '✗'} ${tildify(m)}`);
+  const ok = (b, m) => d.out(`${b === null ? '·' : b ? '✓' : '✗'} ${tildify(m)}`);
   const major = Number(process.versions.node.split('.')[0]);
-  console.log(`SideQuota ${VERSION}`);
+  d.out(`SideQuota ${VERSION}`);
   ok(major >= 22, t('doc.node', { version: process.versions.node, path: process.execPath }));
   ok(process.platform === 'darwin', t('doc.os', { platform: process.platform }));
   const state = readInstallState();
-  const app = findApp(cfg.appNames, { appPath: parsed.opt('app') ? null : state?.appPath });
+  const app = d.findApp(cfg.appNames, { appPath: parsed.opt('app') ? null : state?.appPath });
   ok(!!app, app ? t('doc.app', { path: app.path }) : t('doc.noApp', { names: cfg.appNames.join(', ') }));
-  const bin = findCodexBin(cfg, app && app.path);
+  const bin = d.findCodexBin(cfg, app && app.path);
   ok(!!bin, bin ? t('doc.codexBin', { path: bin }) : t('doc.noCodexBin'));
   if (bin) {
-    const c = new AppServerClient(bin, { debug: parsed.flag('debug') });
+    const c = d.createClient(bin, { debug: parsed.flag('debug') });
     try {
       await c.start();
       ok(true, t('doc.appServerOk', { summary: describe(await c.readRateLimits()) }));
@@ -263,17 +270,17 @@ export async function doctor(parsed) {
       c.stop();
     }
   }
-  const fb = readLatestFromSessions(cfg.sessionsDir);
+  const fb = d.readLatestFromSessions(cfg.sessionsDir);
   ok(fb ? true : null, fb ? t('doc.sessions', { summary: describe(fb.snapshot) }) : t('doc.noSessions', { dir: cfg.sessionsDir }));
 
   // Debug port: number, open, listening address, owner, Codex or not.
   const port = hasAssignedPort(cfg) ? cfg.debugPort : null;
-  const running = app ? await codexDebugSession(app, cfg.targetFilter) : null;
+  const running = app ? await d.codexDebugSession(app, cfg.targetFilter) : null;
   if (!port) ok(null, t('doc.portUnassigned'));
   const checkPort = running?.port ?? port;
   if (checkPort) {
-    const pr = await probeDebugPort(checkPort, cfg.targetFilter);
-    const rows = listeners(checkPort);
+    const pr = await d.probeDebugPort(checkPort, cfg.targetFilter);
+    const rows = d.listeners(checkPort);
     const addrs = rows ? [...new Set(rows.map((r) => r.address))].join(', ') || '-' : t('doc.unknown');
     const owners = rows ? [...new Set(rows.map((r) => `${r.command || '?'}(${r.pid})`))].join(', ') || '-' : t('doc.unknown');
     const bad = nonLoopbackListeners(rows);
@@ -286,7 +293,7 @@ export async function doctor(parsed) {
     if (bad.length) ok(false, t('doc.nonLoopback'));
     if (running && port && running.port !== port) ok(null, t('doc.portTakeover', { port: running.port, configured: port }));
     if (pr.open && pr.codex) {
-      const st = await evaluateInMainWindows(checkPort, cfg.targetFilter, STATUS_EXPRESSION);
+      const st = await d.evaluateInMainWindows(checkPort, cfg.targetFilter, STATUS_EXPRESSION);
       const list = (st || []).map((r) => r.value).filter(Boolean);
       const m = mountReport(list);
       ok(m.ok, t(m.key));
@@ -297,17 +304,17 @@ export async function doctor(parsed) {
 
   // Background process and launcher.
   const lock = readLock(P.lock);
-  const alive = lock && isAlive(lock.pid) && isBackendPid(lock.pid, { notAfter: lock.createdAt });
+  const alive = lock && d.backendAlive(lock);
   ok(null, alive ? t('doc.backendRunning', { pid: lock.pid }) : t('doc.backendStopped'));
-  const launchers = findInstalledLaunchers();
+  const launchers = d.findInstalledLaunchers();
   if (!launchers.length) ok(null, t('doc.notInstalled'));
   for (const l of launchers) {
-    const info = readLauncherInfo(l);
+    const info = d.readLauncherInfo(l);
     const outdated = !info.current || !info.version || compareVersions(info.version, VERSION) !== 0;
     ok(!outdated, outdated ? t('doc.launcherOutdated', { path: l, version: info.version || '-' }) : t('doc.launcher', { path: l, version: info.version }));
   }
   if (state?.nodePath) ok(null, t('doc.launcherNode', { path: state.nodePath }));
   const upd = readUpdateState();
   if (upd?.latest && compareVersions(upd.latest, VERSION) > 0) ok(null, t('doc.updateAvailable', { latest: upd.latest }));
-  console.log(`\n${t('doc.paths', { config: tildify(P.config), log: tildify(P.log) })}`);
+  d.out(`\n${t('doc.paths', { config: tildify(P.config), log: tildify(P.log) })}`);
 }
