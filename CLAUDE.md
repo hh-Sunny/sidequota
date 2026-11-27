@@ -1,1 +1,1 @@
-本仓库的 AI 安装说明见 [AGENTS.md](AGENTS.md)，请严格按其中步骤执行。
+When asked to install, update or uninstall SideQuota, follow [AGENTS.md](AGENTS.md) exactly (and reply in the user's language).
