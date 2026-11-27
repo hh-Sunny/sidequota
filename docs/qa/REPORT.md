@@ -302,6 +302,7 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 | QA-19 | P3 | 本机只有 Node 26，Node 22 / 24 只能由 CI 确认；仓库和 CI 都没有 shellcheck | — | Node 22 / 24 已由 CI 确认（见 QA-20、§7）；shellcheck 仍未加 |
 | QA-20 | P2（CI 发现） | Node 22 上 `test/cdp.test.js` 有 5 个用例被取消：`CdpSession.send` 的超时计时器调用了 `unref()`，当进程里只剩这个计时器时，Node 22 会在调用结束前退出 | 首次推送后的 CI，Node 22 任务 | **已修** `f2d9862`：计时器不再 unref（回复到达或连接关闭时都会清除）。之后 CI 在 Node 22 / 24 上全部通过 |
 | QA-21 | P2（集成时发现） | `update` 用 `npm pack` 下载新版本时没有指定源，会走用户 `~/.npmrc` 配置的镜像或私有源，而版本号是从公共 npm 核对的 | 读 `src/update.js` | **已修** `97d455f`：`npm pack` 固定使用与版本检查相同的公共源（`REGISTRY_URL`），update 测试断言 |
+| QA-22 | P3（CI 发现） | 设置 Secret `SENSITIVE_WORDS` 后 CI 的敏感词扫描误报：Secret 直接从本地词表上传，词表的注释行里有逗号，读取时先按逗号拆分再去掉注释，逗号后半段被当成了一个词，命中扫描脚本自己的注释 | 提交 `7c4fd8d` 的 CI（本地读文件不按逗号拆分，所以本地通过） | **已修** `d5bffe5`：先按行去掉注释，再按逗号拆分；static 测试覆盖带逗号的注释。CI 两个 Node 版本都加载 3 个词并通过 |
 
 ## 7. 发布准入（TEST-PLAN §5 逐条）
 
