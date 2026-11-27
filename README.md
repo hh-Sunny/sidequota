@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+[![npm](https://img.shields.io/npm/v/sidequota?color=3d6b4f)](https://www.npmjs.com/package/sidequota) [![test](https://github.com/hh-Sunny/sidequota/actions/workflows/test.yml/badge.svg)](https://github.com/hh-Sunny/sidequota/actions/workflows/test.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-3d6b4f)](LICENSE) ![macOS](https://img.shields.io/badge/platform-macOS-555) ![unofficial](https://img.shields.io/badge/unofficial-not%20affiliated%20with%20OpenAI-888)
+
 **Your Codex limits, right in the sidebar's empty space.**
 
 SideQuota is a small macOS helper for the Codex desktop app (Codex.app or ChatGPT.app). It turns the empty middle of Codex's left icon rail into a dashboard of your remaining **5-hour** and **weekly** limits, their reset times and today's token count, so you can see them without leaving your work. No menu bar icon, no extra window.
@@ -17,7 +19,7 @@ SideQuota is a small macOS helper for the Codex desktop app (Codex.app or ChatGP
 | **Your data** | Stays on your Mac. No telemetry. The only network access is Codex's own `codex app-server`, plus the npm registry when you run `sidequota update` or turn on update checks. |
 
 <p align="center">
-  <img src="docs/images/sidebar-en-light.png" width="360" alt="A simplified mock-up of the Codex window: the left icon rail shows 5-hour 72% (resets in 2:09), weekly 46% (resets in 1d 4h) and today 1.2M tokens. Sample data.">
+  <img src="docs/images/readme-hero.gif" width="560" alt="Animation of a simplified Codex window: as the window height shrinks from 790 to 565 px, the widget in the left icon rail steps down from Full (5-hour 72%, weekly 46%, today 1.2M tokens) to Standard, Compact and a single dual ring, and the rail never scrolls. Sample data.">
 </p>
 <p align="center"><a href="https://hh-sunny.github.io/sidequota/demo/"><b>▶ Try the live demo</b></a> (runs the real widget code with sample data; no install needed)</p>
 

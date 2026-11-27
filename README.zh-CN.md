@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+[![npm](https://img.shields.io/npm/v/sidequota?color=3d6b4f)](https://www.npmjs.com/package/sidequota) [![test](https://github.com/hh-Sunny/sidequota/actions/workflows/test.yml/badge.svg)](https://github.com/hh-Sunny/sidequota/actions/workflows/test.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-3d6b4f)](LICENSE) ![macOS](https://img.shields.io/badge/platform-macOS-555) ![非官方](https://img.shields.io/badge/%E9%9D%9E%E5%AE%98%E6%96%B9-%E4%B8%8E%20OpenAI%20%E6%97%A0%E5%85%B3-888)
+
 **把 Codex 的额度，放进侧栏那片空白里。**
 
 SideQuota 是 macOS 上给 Codex 桌面端（Codex.app 或 ChatGPT.app）用的小工具。它把 Codex 左侧图标栏中间那片空白，变成 **5 小时额度** 和 **每周额度** 的看板：剩余多少、什么时候重置、今天用了多少 Token，工作时瞄一眼就能看到。不占菜单栏，也不多开窗口。
