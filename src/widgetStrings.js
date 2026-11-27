@@ -251,7 +251,7 @@ window.__sidequotaStrings = (() => {
 
   // 估算文字宽度（px）。浏览器里优先用 canvas 实测，这里作为测试和兜底；字宽取 SF Pro 的近似值。
   const NARROW = { i: .24, j: .24, l: .24, f: .33, t: .35, r: .36, I: .26, ' ': .27, ':': .27, '.': .27, ',': .27, ';': .27, "'": .2, '’': .2, '!': .27, '|': .24, '/': .35, '-': .4, '(': .33, ')': .33 };
-  const WIDE = { m: .87, w: .78, M: .84, W: .95, '%': .85, '—': 1, '…': 1, '∞': .8, '@': .9 };
+  const WIDE = { m: .87, w: .78, M: .84, W: .95, '%': .97, '—': 1, '…': 1, '∞': .8, '@': .9 };
   function charWidth(ch) {
     if (/[\u2e80-\u9fff\uff00-\uffef]/.test(ch)) return 1;
     if (ch in NARROW) return NARROW[ch];
