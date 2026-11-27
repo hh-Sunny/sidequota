@@ -31,6 +31,9 @@
   const DEFAULT_ANCHORS = ['button[aria-label="用量"]', 'button[aria-label="Usage"]'];
   const MOUNT = CFG.mount && typeof CFG.mount === 'object' ? CFG.mount : {};
   const ANCHORS = Array.isArray(MOUNT.anchorSelectors) && MOUNT.anchorSelectors.length ? MOUNT.anchorSelectors.filter((s) => typeof s === 'string') : DEFAULT_ANCHORS;
+  // 配置里语法错误的选择器只检查一次：之后查找时跳过，并通过 status() 上报（doctor 和日志可见）
+  const BAD_ANCHORS = ANCHORS.filter((s) => { try { document.querySelector(s); return false; } catch { return true; } });
+  const GOOD_ANCHORS = ANCHORS.filter((s) => !BAD_ANCHORS.includes(s));
   const LEVELS_UP = Number.isInteger(MOUNT.levelsUp) && MOUNT.levelsUp >= 0 ? MOUNT.levelsUp : 1;
   const POSITION = MOUNT.position === 'after' ? 'after' : 'before';
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -60,7 +63,7 @@
     lang: { choices: ['auto', 'zh-CN', 'en'], def: 'auto', cfg: () => null },
   };
   const validPref = (name, v) => typeof v === 'string' && PREF_DEF[name].choices.includes(v);
-  // 旧键只读取、写入新键，不改动旧键
+  // 旧键迁移（PRD 4.4 第 7 步）：新键不存在时复制旧值，确认写入成功后删除旧键；任何失败都静默
   function migrateStorage() {
     const ls = store();
     if (!ls) return;
@@ -68,7 +71,9 @@
       try {
         if (ls.getItem(KEY(k)) !== null) continue;
         const old = ls.getItem(LEGACY(k));
-        if (old !== null && old !== undefined) ls.setItem(KEY(k), old);
+        if (old === null || old === undefined) continue;
+        ls.setItem(KEY(k), old);
+        if (ls.getItem(KEY(k)) === old) ls.removeItem(LEGACY(k));
       } catch {}
     }
   }
@@ -197,7 +202,7 @@
   // ───────────────────────── 语言 ─────────────────────────
   function safeQuery(sel) { try { return document.querySelector(sel); } catch { return null; } }
   function findAnchor() {
-    for (const sel of ANCHORS) { const el = safeQuery(sel); if (el) return el; }
+    for (const sel of GOOD_ANCHORS) { const el = safeQuery(sel); if (el) return el; }
     return null;
   }
   function resolveLocale() {
@@ -1811,7 +1816,12 @@
       if (popOpen) { renderCard(); placePop(); }
     },
     status() {
-      return { mounted: !!(host && host.isConnected), anchorFound: !!findAnchor(), hasData: !!(state && state.syncedAt) };
+      const mounted = !!(host && host.isConnected);
+      // shown：挂载后是否真的渲染了内容（空间不足时档位为 H，或 P 档正常时不占空间）
+      return {
+        mounted, anchorFound: !!findAnchor(), hasData: !!(state && state.syncedAt),
+        shown: mounted && items.length > 0, tier: form === 'rail' ? tier : density, invalidSelectors: BAD_ANCHORS.length,
+      };
     },
     destroy() {
       if (insightsView) insightsView.destroy();

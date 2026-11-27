@@ -187,6 +187,16 @@ test('overflow caused by others is not blamed on the widget', () => {
   assert.ok(page.rail.scrollHeight > page.rail.clientHeight);
 });
 
+test('PRD 6.1: status() tells a widget hidden for lack of space from a shown one (doctor: "not enough space")', () => {
+  const small = setup({ height: 460 });
+  assert.equal(small.api.tier, 'H');
+  assert.deepEqual(JSON.parse(JSON.stringify(small.page.win.__sidequota.status())), { mounted: true, anchorFound: true, hasData: true, shown: false, tier: 'H', invalidSelectors: 0 });
+  const roomy = setup({ height: 900 });
+  const st = roomy.page.win.__sidequota.status();
+  assert.equal(st.shown, true);
+  assert.equal(st.tier, roomy.api.tier);
+});
+
 test('if the rendered widget is taller than estimated, it steps down once and does not bounce back', () => {
   let extra = 40;
   const rendered = (a) => (a && a.host && a.host.isConnected ? a.tierHeight(a.tier, a.view()) + extra : 0);

@@ -88,6 +88,19 @@ test('valid styles render their expected rail labels in both time modes', () => 
   }
 });
 
+test('I18N-09: the four styles in both time modes have their own English rail labels', () => {
+  const labels = { ring: ['Resets in', 'Resets at'], hourglass: ['Flips in', 'Flips at'], coffee: ['Refill in', 'Refill at'], battery: ['Full in', 'Full at'] };
+  for (const [style, values] of Object.entries(labels)) {
+    for (const [index, timeDisplay] of ['countdown', 'deadline'].entries()) {
+      const { api } = setup({ lang: 'en', anchorLabel: 'Usage', navigatorLanguage: 'en', config: { style, timeDisplay, locale: 'en' } });
+      assert.equal(api.tier, 'L');
+      const rail = texts(api.dock, '.lbl');
+      assert.deepEqual(rail, ['5-hour', values[index], 'Weekly', values[index], 'Today'], `${style}/${timeDisplay}: ${rail.join(' | ')}`);
+      assert.ok(!rail.some((x) => /[\u3400-\u9fff]/.test(x)), `${style}/${timeDisplay}: no Chinese`);
+    }
+  }
+});
+
 test('stored candle migrates to battery and storage errors use configured preferences', () => {
   assert.equal(setup({ stored: { 'sidequota:style': 'candle' } }).api.prefs.style, 'battery');
   const { api } = setup({ config: { style: 'hourglass', timeDisplay: 'deadline' }, storageThrows: true });
@@ -95,13 +108,18 @@ test('stored candle migrates to battery and storage errors use configured prefer
   assert.equal(api.prefs.time, 'deadline');
 });
 
-test('legacy storage keys migrate to sidequota keys without touching the originals', () => {
+test('MIG-07 / PRD 4.4 acceptance C: legacy storage keys move to sidequota keys and the old keys are removed', () => {
   const { page, api } = setup({ stored: { 'chatgpt-usage-visualizer:style': 'coffee', 'chatgpt-usage-visualizer:time': 'deadline' } });
   assert.equal(api.prefs.style, 'coffee');
   assert.equal(api.prefs.time, 'deadline');
   assert.equal(page.store.get('sidequota:style'), 'coffee');
   assert.equal(page.store.get('sidequota:time'), 'deadline');
-  assert.equal(page.store.get('chatgpt-usage-visualizer:style'), 'coffee', 'legacy key is read, not removed');
+  assert.equal(page.store.has('chatgpt-usage-visualizer:style'), false, 'old key removed after the copy');
+  assert.equal(page.store.has('chatgpt-usage-visualizer:time'), false, 'old key removed after the copy');
+  // Later changes write only the new key.
+  api.setPref('style', 'battery');
+  assert.equal(page.store.get('sidequota:style'), 'battery');
+  assert.equal(page.store.has('chatgpt-usage-visualizer:style'), false);
   // An existing new key wins and is never overwritten by the legacy value.
   const second = setup({ stored: { 'chatgpt-usage-visualizer:style': 'coffee', 'sidequota:style': 'battery' } });
   assert.equal(second.api.prefs.style, 'battery');
@@ -109,6 +127,18 @@ test('legacy storage keys migrate to sidequota keys without touching the origina
   // A legacy candle value lands as-is in the new key but is read back as battery.
   const third = setup({ stored: { 'chatgpt-usage-visualizer:style': 'candle' } });
   assert.equal(third.api.prefs.style, 'battery');
+
+  // A failed copy keeps the old key (still read as a fallback); a failed removal is silent.
+  for (const fail of ['setItem', 'removeItem']) {
+    const page = createPage({ stored: { 'chatgpt-usage-visualizer:style': 'hourglass' } });
+    railLayout(page, { height: 900 });
+    const real = page.win.localStorage[fail];
+    page.win.localStorage[fail] = () => { throw new Error('Storage unavailable'); };
+    const a = loadWidget(page);
+    page.win.localStorage[fail] = real;
+    assert.equal(a.prefs.style, 'hourglass', `${fail} failure`);
+    assert.equal(page.store.get('chatgpt-usage-visualizer:style'), 'hourglass', `${fail} failure keeps the old key`);
+  }
 });
 
 test('the version shown comes from the config and falls back to dev', () => {
@@ -125,7 +155,9 @@ test('the page API keeps version, update, status and destroy under the new globa
   assert.equal(typeof sq.update, 'function');
   assert.equal(typeof sq.destroy, 'function');
   assert.equal(sq.version, '1.0.0-test');
-  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: true, anchorFound: true, hasData: true });
+  const st = JSON.parse(JSON.stringify(sq.status()));
+  assert.deepEqual({ ...st, tier: undefined }, { mounted: true, anchorFound: true, hasData: true, shown: true, tier: undefined, invalidSelectors: 0 });
+  assert.ok(['L', 'M', 'S', 'XS'].includes(st.tier));
   assert.equal(page.win.__codexUsageCountdown, undefined);
   sq.destroy();
   assert.equal(page.doc.querySelector('[data-sidequota]'), null);
@@ -695,7 +727,8 @@ test('without a mount point the widget stays out, throws nothing, and retries at
   page.usage.setAttribute('aria-label', 'Something else');
   const api = loadWidget(page, { mount: { anchorSelectors: ['button[aria-label="用量"]', 'button[aria-label=', 'button[aria-label="Usage"]'], levelsUp: 1, position: 'before' } });
   const sq = page.win.__sidequota;
-  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: false, anchorFound: false, hasData: false });
+  // REG-27: the invalid selector is skipped and reported.
+  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: false, anchorFound: false, hasData: false, shown: false, tier: null, invalidSelectors: 1 });
   sq.update(payload(page.clock.now()));
   assert.equal(page.doc.querySelector('[data-sidequota]'), null);
   let lookups = 0;
@@ -709,6 +742,7 @@ test('without a mount point the widget stays out, throws nothing, and retries at
   page.mutate();
   page.clock.advance(1100);
   assert.equal(sq.status().mounted, true);
+  assert.equal(sq.status().shown, true);
   assert.equal(api.items.length > 0, true);
 });
 

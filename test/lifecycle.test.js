@@ -332,3 +332,23 @@ test('REG-23: when the state folder cannot be written, the click still opens Cod
   assert.deepEqual(calls.opened, [app]);
   fs.rmSync(path.join(HOME, '.sidequota'), { recursive: true, force: true });
 });
+
+// ---------- doctor's mount line and the mount-missing log (PRD 6.1, M17, REG-27) ----------
+test('doctor: mounted but hidden for lack of space is reported as such; invalid selectors are counted', async () => {
+  const { mountReport } = await import('../src/commands.js');
+  assert.deepEqual(mountReport([]), { ok: null, key: 'doc.noWidget', invalidSelectors: 0 });
+  assert.deepEqual(mountReport([{ mounted: true, anchorFound: true, shown: true }]), { ok: true, key: 'doc.mounted', invalidSelectors: 0 });
+  assert.deepEqual(mountReport([{ mounted: true, anchorFound: true, shown: false, tier: 'H' }]), { ok: false, key: 'doc.mountSpace', invalidSelectors: 0 });
+  assert.deepEqual(mountReport([{ mounted: false, anchorFound: false, invalidSelectors: 2 }]), { ok: false, key: 'doc.mountMissing', invalidSelectors: 2 });
+  // A widget from an older version has no `shown` field: mounted still counts as shown.
+  assert.equal(mountReport([{ mounted: true, anchorFound: true }]).key, 'doc.mounted');
+  // One shown window is enough.
+  assert.equal(mountReport([{ mounted: true, shown: false }, { mounted: true, shown: true }]).key, 'doc.mounted');
+});
+
+test('REG-27 / M17: the mount-missing log line counts invalid configured selectors', async () => {
+  const h = monitorHarness({ status: [{ anchorFound: false, mounted: false, invalidSelectors: 1 }] });
+  await h.monitor.tick();
+  const line = h.calls.logs.find((l) => l.startsWith(MARK.mountMissing));
+  assert.ok(line && line.endsWith(' invalid-selectors=1'), line);
+});

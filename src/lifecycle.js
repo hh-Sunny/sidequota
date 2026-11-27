@@ -236,7 +236,8 @@ export class Monitor {
         const st = await deps.injector.status();
         const lost = st.length > 0 && st.every((s) => s && !s.anchorFound && !s.mounted);
         if (lost && !this.anchorWarned) {
-          deps.log(`${MARK.mountMissing} ${t('log.mountMissing')}`);
+          const bad = Math.max(0, ...st.map((s) => Number(s && s.invalidSelectors) || 0));
+          deps.log(`${MARK.mountMissing} ${t('log.mountMissing')}${bad ? ` invalid-selectors=${bad}` : ''}`);
           this.anchorWarned = true;
         } else if (!lost && this.anchorWarned && st.some((s) => s && s.mounted)) {
           deps.log(`${MARK.mountFound}`);

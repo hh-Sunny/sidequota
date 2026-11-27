@@ -65,6 +65,16 @@ test('VER-04 / REG-20 (process level): --version prints the package version; inv
   assert.deepEqual(fs.readdirSync(HOME), before, 'nothing written to HOME');
 });
 
+test('a mistyped or unknown command exits 2 with an error instead of printing help as success', () => {
+  for (const cmd of ['instal', 'uninstal', 'constructor', '__proto__']) {
+    const r = runBin(cmd, '--lang', 'en');
+    assert.equal(r.status, 2, cmd);
+    assert.match(r.stderr, new RegExp(`^Error: Unknown command: ${cmd.replace(/_/g, '_')}`));
+    assert.equal(r.stdout, '');
+  }
+  for (const args of [[], ['help'], ['--help'], ['-h']]) assert.equal(runBin(...args).status, 0, `help: ${args.join(' ')}`);
+});
+
 test('PORT-10: help (both languages) and default config no longer mention 9222', () => {
   for (const loc of ['en', 'zh-CN']) {
     const help = t('cli.help', { version: VERSION }, loc);
@@ -122,6 +132,29 @@ test('I18N-02: --lang > config > macOS preferred language; zh* is zh-CN, anythin
   assert.equal(systemLocale({ run: () => { throw new Error('x'); }, env: {}, cache: false }), 'en');
   assert.equal(t('window.week', {}, 'en'), 'Weekly');
   assert.equal(t('no.such.key', {}, 'zh-CN'), 'no.such.key');
+});
+
+test('relaunch message matches the flow: a running Codex is asked about, never quit first', async () => {
+  const zh = t('cli.relaunchScheduled', { sec: 15 }, 'zh-CN');
+  const en = t('cli.relaunchScheduled', { sec: 15 }, 'en');
+  assert.ok(!/先退出/.test(zh) && !/quits first/.test(en), 'no claim that Codex quits first');
+  assert.match(zh, /15 秒/);
+  assert.match(zh, /询问/);
+  assert.match(en, /15 s/);
+  assert.match(en, /asks before restarting/);
+  // The flow the message describes: the launcher's start --with-app finds Codex running normally,
+  // shows the restart dialog, and "Later" brings Codex forward without quitting it.
+  const { ensureDebugApp, CANCELLED } = await import('../src/lifecycle.js');
+  const calls = [];
+  const app = { name: 'Synthetic', path: '/Applications/Synthetic.app' };
+  const r = await ensureDebugApp({ appNames: ['Synthetic'], debugPort: 24567 }, { withApp: true }, {
+    log() {}, findApp: () => app, isRunning: () => true, appDebugPorts: () => [], probe: async () => ({ open: false, codex: false }), listeners: () => [],
+    codexBusy: () => ({ busy: false, reason: '' }), askDialog: () => { calls.push('dialog'); return 'later'; }, notify() {},
+    quitApp: async () => { calls.push('quit'); return true; }, launchWithPort: async () => { calls.push('launch'); return { ok: true }; },
+    openApp: () => calls.push('open'), pickFreePort: async () => 25001, persistPort() {}, confirm: async () => true, waitUntilIdle: async () => ({ result: 'idle' }),
+  });
+  assert.equal(r, CANCELLED);
+  assert.deepEqual(calls, ['dialog', 'open']);
 });
 
 test('I18N-03 / REG-22: dialogs return the button KEY whatever the language; text is escaped', () => {
@@ -241,5 +274,34 @@ test('widgetSource: config prefix with locale and version, then strings, insight
   assert.match(widgetSource({ ...cfg, locale: 'zh' }, { dir }), /"locale":"zh-CN"/);
   assert.match(widgetSource({ ...cfg, locale: 'en-GB' }, { dir }), /"locale":"en"/);
   assert.match(widgetSource({ ...cfg }, { dir }), /"locale":"auto"/);
+  setLocale('en');
+});
+
+test('widgetSource passes today, pace and density from the user config only when they are set', async () => {
+  const base = { mount: {}, thresholds: {}, staleAfterSec: 600, style: 'ring', timeDisplay: 'countdown', insights: {}, locale: 'auto' };
+  const prefix = (cfg) => JSON.parse(widgetSource(cfg).split('\n')[0].replace(/^window\.__sidequotaConfig = /, '').replace(/;$/, ''));
+  const plain = prefix(base);
+  for (const key of ['today', 'pace', 'density']) assert.equal(key in plain, false, `${key} absent: the widget keeps its defaults`);
+  assert.deepEqual((({ today, pace, density }) => ({ today, pace, density }))(prefix({ ...base, today: false, pace: 'off', density: 'compact' })), { today: false, pace: 'off', density: 'compact' });
+  assert.equal('today' in prefix({ ...base, today: null }), false, 'null / objects are not passed');
+  // The defaults file does not decide these (the default for today's tokens is a product decision).
+  const defaults = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'default.json'), 'utf8'));
+  for (const key of ['today', 'pace', 'density']) assert.equal(key in defaults, false);
+
+  // End to end: the injected config with "today": false keeps the rail at M where L would fit.
+  const { createPage, railLayout, loadWidget } = await import('./page-harness.js');
+  const run = (cfg) => {
+    const page = createPage();
+    railLayout(page, { height: 900 });
+    loadWidget(page, prefix(cfg));
+    const now = page.clock.now(), s = now / 1000;
+    page.win.__sidequota.update({ windows: [{ usedPercent: 20, windowMinutes: 300, resetsAt: s + 3600 }, { usedPercent: 40, windowMinutes: 10080, resetsAt: s + 86400 }], syncedAt: now, source: 'app-server', error: null,
+      insights: { status: 'ready', scannedAt: now, timeZone: 'UTC', coverage: {}, ranges: { day: { totals: { totalTokens: 1000 }, daily: [] }, week: { totals: {}, daily: [] } } } });
+    page.clock.advance(1500);
+    return page.win.__sidequota.status().tier;
+  };
+  assert.equal(run(base), 'L');
+  assert.equal(run({ ...base, today: false }), 'M');
+  assert.equal(run({ ...base, density: 'compact' }), 'S');
   setLocale('en');
 });

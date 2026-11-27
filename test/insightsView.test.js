@@ -174,3 +174,14 @@ test('a partly visible first month gives its heatmap label to the next month', (
   assert.deepEqual([...result.months].map((m) => m.month), [9, 10, 11]);
   for (let i = 1; i < result.months.length; i++) assert.ok(result.months[i].column - result.months[i - 1].column >= 2);
 });
+
+test('I18N-07: heatmap month labels are English short names in English and "N月" in Chinese', () => {
+  for (const [locale, pattern] of [['en', /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/], ['zh-CN', /^\d{1,2}月$/]]) {
+    const { container, v } = view({ locale });
+    v.activate();
+    v.select('all');
+    const labels = [...container.querySelectorAll('.iu-heat-months span')].map((s) => s.textContent);
+    assert.ok(labels.length > 0, `${locale}: month labels rendered`);
+    for (const l of labels) assert.match(l, pattern, `${locale}: ${l}`);
+  }
+});
