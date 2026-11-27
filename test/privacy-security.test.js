@@ -169,7 +169,7 @@ for (const mode of ['app-server', 'sessions']) {
   });
 }
 
-test('M12: the insights command prints aggregates only; with insights.enabled=false nothing is scanned', () => {
+test('M12: the insights command prints aggregates only; with insights.enabled=false nothing is scanned', { skip: process.getuid?.() === 0 && 'root ignores folder permissions' }, () => {
   const run = () => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'sidequota.js'), 'insights'], { env: childEnv(), encoding: 'utf8', timeout: 30000 });
   const config = path.join(HOME, '.sidequota', 'config.json');
   fs.rmSync(config, { force: true });
@@ -203,7 +203,7 @@ test('M12: the insights command prints aggregates only; with insights.enabled=fa
   }
 });
 
-test('M12: disabled insights in the background service never scan, whatever the page asks', async () => {
+test('M12: disabled insights in the background service never scan, whatever the page asks', { skip: process.getuid?.() === 0 && 'root ignores folder permissions' }, async () => {
   const blocked = path.join(HOME, 'blocked');
   const dir = path.join(blocked, 'sessions');
   fs.mkdirSync(dir, { recursive: true });
