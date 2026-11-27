@@ -148,7 +148,7 @@ test('最近有会话写入时视为忙碌', (t) => {
 
 test('组件样式表包含所有关键规则（防止编辑时误删）', () => {
   const src = fs.readFileSync(path.join(here, '..', 'src', 'widget.js'), 'utf8');
-  for (const sel of ['.rail {', '.pop {', '.sty {', '.sty button {', '.ftw {', '.rf {', '.bar {', '.ring {', '.ico {']) {
+  for (const sel of ['.dock {', '.pop {', '.seg {', '.seg button {', '.cft {', '.rf {', '.cbar {', '.ring {', '.ico {']) {
     assert.ok(src.includes(sel), `缺少样式规则 ${sel}`);
   }
 });

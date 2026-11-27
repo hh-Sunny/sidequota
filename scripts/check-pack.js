@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// npm package contents (M9, CI-05): only runtime files and user documents, at most 100 KB packed.
-// Uses `npm pack --dry-run --json` (no network, nothing written).
+// npm package contents (M9, CI-05): only runtime files and user documents, at most 200 KB packed.
+// The allowlist below is the main guard (no images, tests or agent notes); the size cap only
+// catches a large file slipping through. Uses `npm pack --dry-run --json` (no network, nothing written).
 import { spawnSync } from 'node:child_process';
 import { ROOT, isMain, report } from './lib.js';
 
-export const MAX_PACKED_BYTES = 100 * 1024;
+export const MAX_PACKED_BYTES = 200 * 1024;
 const ALLOWED = [/^bin\/[^/]+\.js$/, /^src\/[^/]+\.js$/, /^config\/[^/]+\.json$/, /^package\.json$/, /^LICENSE$/,
   /^README(\.[A-Za-z-]+)?\.md$/, /^CHANGELOG\.md$/, /^PRIVACY\.md$/, /^SECURITY\.md$/];
 const REQUIRED = ['package.json', 'LICENSE', 'bin/sidequota.js', 'src/commands.js', 'config/default.json'];

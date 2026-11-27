@@ -258,7 +258,7 @@ English tagline: *Your Codex limits, right in the sidebar's empty space.*
   - **npm 包内容**：只包含 `bin/`、`src/`、`config/`、`LICENSE`、`README*.md`、`CHANGELOG.md`、`PRIVACY.md`、`SECURITY.md`。不再包含 `CLAUDE.md`、`AGENTS.md`、`docs/` 图片、`demo/`、`test/`、`install.sh`、`uninstall.sh`（这些只留在仓库里）。
   - `install.sh` 和 `uninstall.sh` 保留，作为 git 用户的薄包装，不再写死目录。
 - **验收**
-  - `npm pack --dry-run` 打包后不超过 100 KB（现状约 750 KB、33 个文件），清单里没有图片、`CLAUDE.md` 或测试文件。
+  - `npm pack --dry-run` 打包后不超过 200 KB（改版前约 750 KB、33 个文件；原定 100 KB，v1.0 组件和中英文案表合入后约 127 KB，2026-11-27 放宽），清单里没有图片、`CLAUDE.md` 或测试文件。
   - 在一个从未克隆过仓库的 macOS 用户账户上，只用 `npx -y sidequota@latest install` 完成安装；清掉 npx 缓存后启动器仍然可用。
   - 在下载、桌面等任意目录克隆后运行 install 都能正常工作。
   - node 路径失效时，启动器弹出双语提示（给出修复命令）并照常打开 Codex。

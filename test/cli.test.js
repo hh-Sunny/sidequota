@@ -94,7 +94,9 @@ test('I18N-01: both string tables have the same keys, no empty values and the sa
 });
 
 test('I18N-01: every key the code asks for exists (literal keys and the Dock result variants)', () => {
-  const src = fs.readdirSync(path.join(ROOT, 'src')).filter((f) => f.endsWith('.js'))
+  // Page-side files use their own table (src/widgetStrings.js, checked in widgetStrings.test.js).
+  const PAGE_FILES = ['widget.js', 'insightsView.js', 'widgetStrings.js'];
+  const src = fs.readdirSync(path.join(ROOT, 'src')).filter((f) => f.endsWith('.js') && !PAGE_FILES.includes(f))
     .map((f) => fs.readFileSync(path.join(ROOT, 'src', f), 'utf8')).join('\n') + fs.readFileSync(BIN, 'utf8');
   const keys = new Set([...src.matchAll(/\bt\(\s*'([\w.]+)'/g)].map((m) => m[1]));
   for (const k of keys) assert.ok(k in STRINGS.en, `missing string ${k}`);
