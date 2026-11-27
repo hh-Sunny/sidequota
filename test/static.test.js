@@ -112,16 +112,26 @@ test('M15: LICENSE keeps the original copyright and adds the fork', () => {
   assert.match(lic, /^Copyright \(c\) 2026 codex-usage-countdown contributors\nCopyright \(c\) 2026 hh-Sunny$/m);
 });
 
-test('M11: CI runs macOS with Node 22 and 24, the checks, and a tag-triggered draft release without npm publish', () => {
+test('M11: CI runs macOS with Node 22 and 24, the checks, and a tag-triggered release published with provenance', () => {
   const ci = read('.github/workflows/test.yml');
   assert.match(ci, /runs-on: macos-latest/);
   assert.match(ci, /node: \[22, 24\]/);
   assert.match(ci, /npm run check/);
   assert.match(ci, /export HOME="\$\(mktemp -d\)"/);
   const rel = read('.github/workflows/release.yml');
-  assert.match(rel, /tags: \['v\*'\]/);
-  assert.match(rel, /check-version\.js --tag/);
-  assert.match(rel, /gh release create .* --draft/s);
-  assert.match(rel, /shasum -a 256/);
-  assert.doesNotMatch(rel.replace(/^\s*#.*$/gm, ''), /npm publish/);
+  const steps = rel.replace(/^\s*#.*$/gm, '');
+  assert.match(steps, /tags: \['v\*'\]/);
+  assert.match(steps, /check-version\.js --tag/);
+  assert.match(steps, /shasum -a 256/);
+  // Trusted Publishing (OIDC): the job can mint an id token, and no long-lived npm token is used.
+  assert.match(steps, /id-token: write/);
+  assert.doesNotMatch(steps, /NPM_TOKEN|NODE_AUTH_TOKEN|secrets\.NPM/);
+  assert.match(steps, /npm publish "\$TGZ" --provenance --access public --tag "\$DIST_TAG"/);
+  assert.match(steps, /\*-\*\) DIST_TAG=next/, 'pre-releases never move "latest"');
+  // Publishing happens only after the version check, the tests and the repository checks, and
+  // the GitHub release only after publishing succeeded.
+  const at = (s) => steps.indexOf(s);
+  for (const before of ['check-version.js --tag', 'npm test', 'npm run check', 'shasum -a 256']) assert.ok(at(before) >= 0 && at(before) < at('npm publish'), before);
+  assert.ok(at('npm publish') < at('gh release create'));
+  assert.doesNotMatch(steps, /--draft/);
 });

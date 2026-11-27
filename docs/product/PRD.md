@@ -288,7 +288,7 @@ English tagline: *Your Codex limits, right in the sidebar's empty space.*
     4. 创建 GitHub Release，附 CHANGELOG 片段、`npm pack` 生成的 tgz 及其 SHA-256。
     5. 预发布版本（`-rc.N`）发到 npm 的 `next` 标签，不影响 `latest`。
   - **仓库设置**：main 分支开启保护，合并必须通过 PR 且 CI 绿；Dependabot 只更新 GitHub Actions（本项目没有运行时依赖）。
-  - **时机（2026-11-28 定）**：provenance 要求仓库公开，所以私有期间 `release.yml` 只生成 GitHub Release 草稿，不执行 `npm publish`。仓库转公开时再加上第 3、5 步（同时修改 `test/static.test.js` 里"工作流不含 `npm publish`"的断言），并在推送 `v1.0.0` tag 之前完成。npm 上的 `0.0.1` 占位版由维护者手动发布，只用于占住包名。
+  - **时机（2026-11-28 定）**：第 3、5 步已在发布准备时加入 `release.yml`。provenance 要求仓库公开，所以必须先公开仓库、在 npm 端配置 Trusted Publisher，再推送 `v1.0.0` tag。npm 上的 `0.0.1` 占位版由维护者手动发布，只用于占住包名。
 - **验收**：打 tag 之后不需要任何人工步骤，就能产出带 provenance 的 npm 包和 GitHub Release；版本不一致时发布失败。
 
 #### M12 隐私

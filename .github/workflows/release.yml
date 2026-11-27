@@ -1,23 +1,30 @@
 name: release
 
-# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N) builds a DRAFT GitHub release with the npm package
-# tarball and its SHA-256. Nothing is published to npm automatically: after reviewing the
-# draft, the maintainer publishes the release and runs npm publish (rc versions with --tag next).
+# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N) runs the tests and checks, publishes the npm package
+# with provenance through npm Trusted Publishing (OIDC: no npm token is stored anywhere), and
+# then creates the GitHub release with the same tarball and its SHA-256. Pre-releases go to the
+# npm "next" tag and are marked as pre-releases on GitHub; "latest" is untouched.
+#
+# Requirements: the repository is public (npm provenance), and on npmjs.com the package's
+# Trusted Publisher is set to GitHub Actions, owner hh-Sunny, repository sidequota, workflow
+# release.yml. If publishing fails, no GitHub release is created.
 on:
   push:
     tags: ['v*']
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
+          registry-url: https://registry.npmjs.org
 
       - name: Tag, package.json and CHANGELOG agree
         run: node scripts/check-version.js --tag "$GITHUB_REF_NAME"
@@ -43,13 +50,28 @@ jobs:
       - name: Release notes from CHANGELOG
         run: node scripts/check-version.js --notes > release-notes.md
 
-      - name: Draft release
+      # Trusted Publishing needs npm 11.5.1 or later.
+      - name: npm version
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" \
+            || npm install -g npm@11
+
+      - name: Publish to npm
+        env:
+          TGZ: ${{ steps.pack.outputs.tgz }}
+        run: |
+          DIST_TAG=latest
+          case "$GITHUB_REF_NAME" in *-*) DIST_TAG=next ;; esac
+          npm publish "$TGZ" --provenance --access public --tag "$DIST_TAG"
+
+      - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TGZ: ${{ steps.pack.outputs.tgz }}
         run: |
           PRERELEASE=""
           case "$GITHUB_REF_NAME" in *-*) PRERELEASE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --draft $PRERELEASE \
+          gh release create "$GITHUB_REF_NAME" $PRERELEASE \
             --title "SideQuota $GITHUB_REF_NAME" --notes-file release-notes.md \
             "$TGZ" "$TGZ.sha256"

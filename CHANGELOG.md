@@ -55,8 +55,8 @@ The first release under the name SideQuota. It continues chatgpt-usage-visualize
   `sidequota uninstall --purge` 还会删除 `~/.sidequota`、日志和旧版本文件，每一项都先核验。能连上 Codex 时，卸载会移除组件和页面偏好。
 - English README with a Chinese edition, `PRIVACY.md`, `SECURITY.md`, an `AGENTS.md` for AI assistants, and issue templates.
   英文 README 及中文版、`PRIVACY.md`、`SECURITY.md`、给 AI 助手的 `AGENTS.md`，以及 Issue 模板。
-- CI on macOS with Node.js 22 and 24 (tests, single version source, npm package whitelist and size, sensitive-content scan); pushing a version tag drafts a GitHub release with the npm tarball and its SHA-256.
-  CI 在 macOS 上用 Node.js 22 和 24 运行（测试、版本号唯一来源、npm 包白名单与体积、敏感内容扫描）；推送版本 tag 会生成附带 npm 包文件及 SHA-256 的 GitHub Release 草稿。
+- CI on macOS with Node.js 22 and 24 (tests, single version source, npm package whitelist and size, sensitive-content scan); pushing a version tag publishes the npm package with provenance through npm Trusted Publishing (no stored npm token) and creates a GitHub release with the same tarball and its SHA-256.
+  CI 在 macOS 上用 Node.js 22 和 24 运行（测试、版本号唯一来源、npm 包白名单与体积、敏感内容扫描）；推送版本 tag 会通过 npm Trusted Publishing 发布带来源证明（provenance）的 npm 包（不保存 npm 令牌），并创建附带同一个包文件及其 SHA-256 的 GitHub Release。
 
 ### Changed / 变更
 
