@@ -1,0 +1,55 @@
+name: release
+
+# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N) builds a DRAFT GitHub release with the npm package
+# tarball and its SHA-256. Nothing is published to npm automatically: after reviewing the
+# draft, the maintainer publishes the release and runs npm publish (rc versions with --tag next).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tag, package.json and CHANGELOG agree
+        run: node scripts/check-version.js --tag "$GITHUB_REF_NAME"
+
+      - name: Tests
+        run: |
+          export HOME="$(mktemp -d)"
+          npm test
+
+      - name: Repository checks
+        env:
+          SENSITIVE_WORDS: ${{ secrets.SENSITIVE_WORDS }}
+        run: npm run check
+
+      - name: Pack
+        id: pack
+        run: |
+          TGZ="$(npm pack --ignore-scripts --silent | tail -n 1)"
+          shasum -a 256 "$TGZ" > "$TGZ.sha256"
+          cat "$TGZ.sha256"
+          echo "tgz=$TGZ" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes from CHANGELOG
+        run: node scripts/check-version.js --notes > release-notes.md
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TGZ: ${{ steps.pack.outputs.tgz }}
+        run: |
+          PRERELEASE=""
+          case "$GITHUB_REF_NAME" in *-*) PRERELEASE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft $PRERELEASE \
+            --title "SideQuota $GITHUB_REF_NAME" --notes-file release-notes.md \
+            "$TGZ" "$TGZ.sha256"

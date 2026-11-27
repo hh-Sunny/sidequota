@@ -1,2 +1,7 @@
 node_modules/
 .DS_Store
+*.tgz
+*.tgz.sha256
+release-notes.md
+# Maintainer-only list for scripts/scan-sensitive.js (never commit it)
+.sensitive-words

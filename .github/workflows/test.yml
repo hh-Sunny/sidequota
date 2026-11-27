@@ -1,11 +1,48 @@
 name: test
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   test:
+    name: macOS / Node ${{ matrix.node }}
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm test
+          node-version: ${{ matrix.node }}
+
+      - name: Record the runner's Dock and ~/Applications
+        run: |
+          defaults export com.apple.dock - 2>/dev/null | shasum > "$RUNNER_TEMP/dock.before" || true
+          ls -la "$HOME/Applications" 2>/dev/null > "$RUNNER_TEMP/apps.before" || true
+
+      # Tests run with HOME in a temporary folder (CI-07); test/sandbox.js also refuses Dock,
+      # launchctl, open and osascript calls.
+      - name: Tests
+        run: |
+          export HOME="$(mktemp -d)"
+          npm test
+
+      - name: Dock and ~/Applications unchanged
+        run: |
+          defaults export com.apple.dock - 2>/dev/null | shasum > "$RUNNER_TEMP/dock.after" || true
+          ls -la "$HOME/Applications" 2>/dev/null > "$RUNNER_TEMP/apps.after" || true
+          diff "$RUNNER_TEMP/dock.before" "$RUNNER_TEMP/dock.after"
+          diff "$RUNNER_TEMP/apps.before" "$RUNNER_TEMP/apps.after"
+
+      # Syntax (node --check, bash -n), single version source, npm package contents and size,
+      # sensitive content (home / temporary paths; private word list from a repository secret).
+      - name: Repository checks
+        env:
+          SENSITIVE_WORDS: ${{ secrets.SENSITIVE_WORDS }}
+        run: npm run check
