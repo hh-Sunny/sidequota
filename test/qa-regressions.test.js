@@ -154,3 +154,21 @@ test('REG-13 / P2-7: 100k records: date formatting is memoized and the final agg
   t.diagnostic(`longest event-loop block during the scan: ${Math.round(maxGap)} ms`);
   assert.ok(maxGap < 2000, `event loop blocked for ${Math.round(maxGap)} ms`);
 });
+
+// ---------- M14: with "reduce motion" every animation in the page stylesheets stops ----------
+test('M14: every animated selector in the widget and statistics stylesheets is stopped under prefers-reduced-motion', () => {
+  for (const file of ['widget.js', 'insightsView.js']) {
+    const src = fs.readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    const at = src.indexOf('@media (prefers-reduced-motion: reduce)');
+    assert.ok(at > 0, `${file}: reduced-motion block`);
+    let depth = 0, end = src.indexOf('{', at);
+    for (let i = end; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) { end = i; break; } }
+    const reduced = src.slice(at, end);
+    const outside = src.slice(0, at) + src.slice(end);
+    const animated = [...outside.matchAll(/([^{};]+)\{[^{}]*\banimation:\s*(?!none)[^;}]+/g)].map((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim()).filter((sel) => !sel.startsWith('@') && !/^(from|to|\d+%)/.test(sel));
+    assert.ok(animated.length > 0, `${file}: animated rules found`);
+    for (const sel of animated) for (const part of sel.split(',').map((x) => x.trim())) {
+      assert.ok(reduced.includes(part), `${file}: "${part}" keeps animating with reduced motion`);
+    }
+  }
+});
