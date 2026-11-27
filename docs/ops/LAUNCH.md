@@ -55,7 +55,7 @@
   ```
 
   如有命中，公开前需要重写历史，或改为只推送干净的历史。
-- [ ] **需决定：旧图片**。`docs/preview-dark.png`、`docs/preview-light.png`、`docs/styles.gif`、`docs/usage-models.gif`、`docs/usage-sidebar.gif`、`docs/usage-tools.gif` 是旧设计、旧名称，README 已不再引用。可以删除，但注意 `demo/index.html` 的 `og:image` 仍指向 `docs/preview-light.png`，删除前请让研发把它改成 `docs/images/sidebar-en-light.png` 或新的社交预览图。
+- [ ] **需决定：旧图片**。`docs/preview-dark.png`、`docs/preview-light.png`、`docs/styles.gif`、`docs/usage-models.gif`、`docs/usage-sidebar.gif`、`docs/usage-tools.gif` 是旧设计、旧名称，README 和演示页都已不再引用（`demo/index.html` 的 `og:image` 已改为 `docs/images/sidebar-en-light.png`），可以直接删除。
 - [ ] 通读 README 首屏（中英各一遍），确认能说出"这是什么、装在哪、有什么风险"；PRD M7 要求找 3 个人走查。
 - [ ] 3 位外部测试者用"发给 AI 助手"的方式安装成功（PRD 阶段 1 退出条件）。私有期间可以先 `npm pack`，再在测试账户上安装：
 
