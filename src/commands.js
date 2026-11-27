@@ -227,7 +227,17 @@ export async function relaunch(parsed) {
 }
 
 // ---------------------------------------------------------------------------------------------
-const describe = (snap) => toDisplayWindows(snap).map((w) => t('cli.windowLeft', { label: w.label, pct: Math.round(100 - w.usedPercent) })).join(t('cli.listSep')) || t('cli.noWindows');
+// Mount line for doctor from the widgets' status() (older widgets report no `shown`).
+// Mounted but nothing rendered means the space-based tier hid the widget (PRD 6.1).
+export function mountReport(list) {
+  const invalidSelectors = Math.max(0, ...list.map((s) => Number(s.invalidSelectors) || 0));
+  if (!list.length) return { ok: null, key: 'doc.noWidget', invalidSelectors };
+  if (list.some((s) => s.mounted && s.shown !== false)) return { ok: true, key: 'doc.mounted', invalidSelectors };
+  if (list.some((s) => s.mounted || s.anchorFound)) return { ok: false, key: 'doc.mountSpace', invalidSelectors };
+  return { ok: false, key: 'doc.mountMissing', invalidSelectors };
+}
+
+const describe = (snap) =>toDisplayWindows(snap).map((w) => t('cli.windowLeft', { label: w.label, pct: Math.round(100 - w.usedPercent) })).join(t('cli.listSep')) || t('cli.noWindows');
 
 export async function doctor(parsed) {
   const cfg = buildConfig(parsed);
@@ -278,9 +288,9 @@ export async function doctor(parsed) {
     if (pr.open && pr.codex) {
       const st = await evaluateInMainWindows(checkPort, cfg.targetFilter, STATUS_EXPRESSION);
       const list = (st || []).map((r) => r.value).filter(Boolean);
-      const mounted = list.some((s) => s.mounted);
-      const anchor = list.some((s) => s.anchorFound);
-      ok(list.length ? mounted : null, list.length ? (mounted ? t('doc.mounted') : anchor ? t('doc.mountSpace') : t('doc.mountMissing')) : t('doc.noWidget'));
+      const m = mountReport(list);
+      ok(m.ok, t(m.key));
+      if (m.invalidSelectors) ok(false, t('doc.badSelectors', { count: m.invalidSelectors }));
     }
   }
   ok(null, t('doc.securityNote'));

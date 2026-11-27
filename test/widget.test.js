@@ -125,7 +125,9 @@ test('the page API keeps version, update, status and destroy under the new globa
   assert.equal(typeof sq.update, 'function');
   assert.equal(typeof sq.destroy, 'function');
   assert.equal(sq.version, '1.0.0-test');
-  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: true, anchorFound: true, hasData: true });
+  const st = JSON.parse(JSON.stringify(sq.status()));
+  assert.deepEqual({ ...st, tier: undefined }, { mounted: true, anchorFound: true, hasData: true, shown: true, tier: undefined, invalidSelectors: 0 });
+  assert.ok(['L', 'M', 'S', 'XS'].includes(st.tier));
   assert.equal(page.win.__codexUsageCountdown, undefined);
   sq.destroy();
   assert.equal(page.doc.querySelector('[data-sidequota]'), null);
@@ -695,7 +697,8 @@ test('without a mount point the widget stays out, throws nothing, and retries at
   page.usage.setAttribute('aria-label', 'Something else');
   const api = loadWidget(page, { mount: { anchorSelectors: ['button[aria-label="用量"]', 'button[aria-label=', 'button[aria-label="Usage"]'], levelsUp: 1, position: 'before' } });
   const sq = page.win.__sidequota;
-  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: false, anchorFound: false, hasData: false });
+  // REG-27: the invalid selector is skipped and reported.
+  assert.deepEqual(JSON.parse(JSON.stringify(sq.status())), { mounted: false, anchorFound: false, hasData: false, shown: false, tier: null, invalidSelectors: 1 });
   sq.update(payload(page.clock.now()));
   assert.equal(page.doc.querySelector('[data-sidequota]'), null);
   let lookups = 0;
@@ -709,6 +712,7 @@ test('without a mount point the widget stays out, throws nothing, and retries at
   page.mutate();
   page.clock.advance(1100);
   assert.equal(sq.status().mounted, true);
+  assert.equal(sq.status().shown, true);
   assert.equal(api.items.length > 0, true);
 });
 

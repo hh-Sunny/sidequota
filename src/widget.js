@@ -31,6 +31,9 @@
   const DEFAULT_ANCHORS = ['button[aria-label="用量"]', 'button[aria-label="Usage"]'];
   const MOUNT = CFG.mount && typeof CFG.mount === 'object' ? CFG.mount : {};
   const ANCHORS = Array.isArray(MOUNT.anchorSelectors) && MOUNT.anchorSelectors.length ? MOUNT.anchorSelectors.filter((s) => typeof s === 'string') : DEFAULT_ANCHORS;
+  // 配置里语法错误的选择器只检查一次：之后查找时跳过，并通过 status() 上报（doctor 和日志可见）
+  const BAD_ANCHORS = ANCHORS.filter((s) => { try { document.querySelector(s); return false; } catch { return true; } });
+  const GOOD_ANCHORS = ANCHORS.filter((s) => !BAD_ANCHORS.includes(s));
   const LEVELS_UP = Number.isInteger(MOUNT.levelsUp) && MOUNT.levelsUp >= 0 ? MOUNT.levelsUp : 1;
   const POSITION = MOUNT.position === 'after' ? 'after' : 'before';
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -197,7 +200,7 @@
   // ───────────────────────── 语言 ─────────────────────────
   function safeQuery(sel) { try { return document.querySelector(sel); } catch { return null; } }
   function findAnchor() {
-    for (const sel of ANCHORS) { const el = safeQuery(sel); if (el) return el; }
+    for (const sel of GOOD_ANCHORS) { const el = safeQuery(sel); if (el) return el; }
     return null;
   }
   function resolveLocale() {
@@ -1811,7 +1814,12 @@
       if (popOpen) { renderCard(); placePop(); }
     },
     status() {
-      return { mounted: !!(host && host.isConnected), anchorFound: !!findAnchor(), hasData: !!(state && state.syncedAt) };
+      const mounted = !!(host && host.isConnected);
+      // shown：挂载后是否真的渲染了内容（空间不足时档位为 H，或 P 档正常时不占空间）
+      return {
+        mounted, anchorFound: !!findAnchor(), hasData: !!(state && state.syncedAt),
+        shown: mounted && items.length > 0, tier: form === 'rail' ? tier : density, invalidSelectors: BAD_ANCHORS.length,
+      };
     },
     destroy() {
       if (insightsView) insightsView.destroy();
