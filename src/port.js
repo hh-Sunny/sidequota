@@ -64,6 +64,20 @@ export function nonLoopbackListeners(rows) {
   return (rows || []).filter((r) => !isLoopbackAddress(r.address));
 }
 
+// Another program holding the port without answering as a debugger (a plain HTTP server, any
+// TCP listener): probing sees "closed", yet Codex cannot open its debug port there (QA-09).
+// ownPids are Codex's own processes and never count. Returns { pid, command } of the holder
+// (both null when lsof cannot see it, e.g. another user's process), or null when the port is
+// free, held only by ownPids, or unknown (lsof unavailable while Codex runs).
+export async function portOccupant(port, { ownPids = [], list = listeners, bind = canBind } = {}) {
+  const rows = list(port);
+  const other = (rows || []).find((r) => !ownPids.includes(r.pid));
+  if (other) return { pid: other.pid, command: other.command || null };
+  if (rows?.length) return null;
+  if (rows === null && ownPids.length) return null;
+  return (await bind(port)) ? null : { pid: null, command: null };
+}
+
 export function debugPortFromArgs(command) {
   const m = String(command).match(/(?:^|\s)--remote-debugging-port[=\s](\d{1,5})(?:\s|$)/);
   const port = m ? Number(m[1]) : null;

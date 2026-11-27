@@ -52,7 +52,9 @@ export const debugArgs = (port) => [`--remote-debugging-port=${Number(port)}`, '
 
 // Opens the app with a loopback-only debug port and waits until the port answers AS CODEX
 // (a different program answering on the port is never treated as ready).
-export async function launchWithPort(app, port, { probe, timeoutMs = 30000, run = spawnSync } = {}) {
+// On timeout: foreign = another debugger answers, or occupant(port) finds another program
+// holding the port without answering (holder: { pid, command } from occupant).
+export async function launchWithPort(app, port, { probe, occupant = async () => null, timeoutMs = 30000, run = spawnSync } = {}) {
   run('/usr/bin/open', ['-a', app.path, '--args', ...debugArgs(port)]);
   const t0 = Date.now();
   let last = { open: false, codex: false };
@@ -61,7 +63,9 @@ export async function launchWithPort(app, port, { probe, timeoutMs = 30000, run 
     if (last.open && last.codex) return { ok: true };
     await sleep(500);
   }
-  return { ok: false, foreign: last.open && !last.codex };
+  if (last.open) return { ok: false, foreign: true };
+  const holder = await occupant(port);
+  return holder ? { ok: false, foreign: true, holder } : { ok: false, foreign: false };
 }
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
