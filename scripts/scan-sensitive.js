@@ -15,10 +15,14 @@ const ABSOLUTE = [
 ];
 const BINARY = /\.(png|gif|jpe?g|ico|icns|tgz|gz|zip|pdf|woff2?)$/i;
 
+// Lines starting with # are comments in both sources. They are dropped before the secret is split
+// on commas, so a comment that contains a comma never turns into a word.
+const wordLines = (text) => String(text || '').split('\n').filter((l) => !l.trim().startsWith('#'));
+
 export function loadWords({ env = process.env, root = ROOT } = {}) {
-  const words = String(env.SENSITIVE_WORDS || '').split(/[,\n]/);
-  try { words.push(...fs.readFileSync(path.join(root, '.sensitive-words'), 'utf8').split('\n')); } catch {}
-  return [...new Set(words.map((w) => w.trim().toLowerCase()).filter((w) => w && !w.startsWith('#')))];
+  const words = wordLines(env.SENSITIVE_WORDS).flatMap((l) => l.split(','));
+  try { words.push(...wordLines(fs.readFileSync(path.join(root, '.sensitive-words'), 'utf8'))); } catch {}
+  return [...new Set(words.map((w) => w.trim().toLowerCase()).filter(Boolean))];
 }
 
 export function scanText(file, text, words = []) {

@@ -89,6 +89,8 @@ test('CI-04: no home or temporary folder paths in the repository; private words 
   const found = scanText('b.js', 'hello Acme-Internal tool', ['acme-internal']);
   assert.deepEqual(found, ['b.js:1: private word #1']);
   assert.deepEqual(loadWords({ env: { SENSITIVE_WORDS: ' One, two\n#comment\n' }, root: '/nonexistent' }), ['one', 'two']);
+  // The local word file uploaded as the secret: a comment containing a comma stays a comment.
+  assert.deepEqual(loadWords({ env: { SENSITIVE_WORDS: '# private list, one word per line\nalpha\n  # indented, note\nbeta, gamma\n' }, root: '/nonexistent' }), ['alpha', 'beta', 'gamma']);
   assert.ok(repoFiles().includes('package.json'));
 });
 
