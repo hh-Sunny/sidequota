@@ -108,13 +108,18 @@ test('stored candle migrates to battery and storage errors use configured prefer
   assert.equal(api.prefs.time, 'deadline');
 });
 
-test('legacy storage keys migrate to sidequota keys without touching the originals', () => {
+test('MIG-07 / PRD 4.4 acceptance C: legacy storage keys move to sidequota keys and the old keys are removed', () => {
   const { page, api } = setup({ stored: { 'chatgpt-usage-visualizer:style': 'coffee', 'chatgpt-usage-visualizer:time': 'deadline' } });
   assert.equal(api.prefs.style, 'coffee');
   assert.equal(api.prefs.time, 'deadline');
   assert.equal(page.store.get('sidequota:style'), 'coffee');
   assert.equal(page.store.get('sidequota:time'), 'deadline');
-  assert.equal(page.store.get('chatgpt-usage-visualizer:style'), 'coffee', 'legacy key is read, not removed');
+  assert.equal(page.store.has('chatgpt-usage-visualizer:style'), false, 'old key removed after the copy');
+  assert.equal(page.store.has('chatgpt-usage-visualizer:time'), false, 'old key removed after the copy');
+  // Later changes write only the new key.
+  api.setPref('style', 'battery');
+  assert.equal(page.store.get('sidequota:style'), 'battery');
+  assert.equal(page.store.has('chatgpt-usage-visualizer:style'), false);
   // An existing new key wins and is never overwritten by the legacy value.
   const second = setup({ stored: { 'chatgpt-usage-visualizer:style': 'coffee', 'sidequota:style': 'battery' } });
   assert.equal(second.api.prefs.style, 'battery');
@@ -122,6 +127,18 @@ test('legacy storage keys migrate to sidequota keys without touching the origina
   // A legacy candle value lands as-is in the new key but is read back as battery.
   const third = setup({ stored: { 'chatgpt-usage-visualizer:style': 'candle' } });
   assert.equal(third.api.prefs.style, 'battery');
+
+  // A failed copy keeps the old key (still read as a fallback); a failed removal is silent.
+  for (const fail of ['setItem', 'removeItem']) {
+    const page = createPage({ stored: { 'chatgpt-usage-visualizer:style': 'hourglass' } });
+    railLayout(page, { height: 900 });
+    const real = page.win.localStorage[fail];
+    page.win.localStorage[fail] = () => { throw new Error('Storage unavailable'); };
+    const a = loadWidget(page);
+    page.win.localStorage[fail] = real;
+    assert.equal(a.prefs.style, 'hourglass', `${fail} failure`);
+    assert.equal(page.store.get('chatgpt-usage-visualizer:style'), 'hourglass', `${fail} failure keeps the old key`);
+  }
 });
 
 test('the version shown comes from the config and falls back to dev', () => {

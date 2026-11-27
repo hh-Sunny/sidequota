@@ -63,7 +63,7 @@
     lang: { choices: ['auto', 'zh-CN', 'en'], def: 'auto', cfg: () => null },
   };
   const validPref = (name, v) => typeof v === 'string' && PREF_DEF[name].choices.includes(v);
-  // 旧键只读取、写入新键，不改动旧键
+  // 旧键迁移（PRD 4.4 第 7 步）：新键不存在时复制旧值，确认写入成功后删除旧键；任何失败都静默
   function migrateStorage() {
     const ls = store();
     if (!ls) return;
@@ -71,7 +71,9 @@
       try {
         if (ls.getItem(KEY(k)) !== null) continue;
         const old = ls.getItem(LEGACY(k));
-        if (old !== null && old !== undefined) ls.setItem(KEY(k), old);
+        if (old === null || old === undefined) continue;
+        ls.setItem(KEY(k), old);
+        if (ls.getItem(KEY(k)) === old) ls.removeItem(LEGACY(k));
       } catch {}
     }
   }
