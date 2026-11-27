@@ -88,6 +88,19 @@ test('valid styles render their expected rail labels in both time modes', () => 
   }
 });
 
+test('I18N-09: the four styles in both time modes have their own English rail labels', () => {
+  const labels = { ring: ['Resets in', 'Resets at'], hourglass: ['Flips in', 'Flips at'], coffee: ['Refill in', 'Refill at'], battery: ['Full in', 'Full at'] };
+  for (const [style, values] of Object.entries(labels)) {
+    for (const [index, timeDisplay] of ['countdown', 'deadline'].entries()) {
+      const { api } = setup({ lang: 'en', anchorLabel: 'Usage', navigatorLanguage: 'en', config: { style, timeDisplay, locale: 'en' } });
+      assert.equal(api.tier, 'L');
+      const rail = texts(api.dock, '.lbl');
+      assert.deepEqual(rail, ['5-hour', values[index], 'Weekly', values[index], 'Today'], `${style}/${timeDisplay}: ${rail.join(' | ')}`);
+      assert.ok(!rail.some((x) => /[\u3400-\u9fff]/.test(x)), `${style}/${timeDisplay}: no Chinese`);
+    }
+  }
+});
+
 test('stored candle migrates to battery and storage errors use configured preferences', () => {
   assert.equal(setup({ stored: { 'sidequota:style': 'candle' } }).api.prefs.style, 'battery');
   const { api } = setup({ config: { style: 'hourglass', timeDisplay: 'deadline' }, storageThrows: true });
