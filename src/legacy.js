@@ -47,12 +47,12 @@ export function legacyPaths(home = os.homedir()) {
 }
 
 // Removes the old menubar app and LaunchAgent (exact Label / bundle id only). Returns whether anything was removed.
-export function cleanupLegacyMenubar(home = os.homedir()) {
+export function cleanupLegacyMenubar(home = os.homedir(), { run = spawnSync } = {}) {
   const { menubarApp, menubarAgent } = legacyPaths(home);
   const appOwned = isOwnedApp(menubarApp, [MENUBAR_LABEL]);
   const agentOwned = readPlistString(menubarAgent, 'Label') === MENUBAR_LABEL;
   if (agentOwned) {
-    spawnSync('/bin/launchctl', ['bootout', `gui/${process.getuid()}/${MENUBAR_LABEL}`], { stdio: 'ignore' });
+    run('/bin/launchctl', ['bootout', `gui/${process.getuid()}/${MENUBAR_LABEL}`], { stdio: 'ignore' });
     fs.rmSync(menubarAgent, { force: true });
   }
   if (appOwned) fs.rmSync(menubarApp, { recursive: true, force: true });
@@ -110,9 +110,40 @@ export function isLegacyClone(dir) {
   }
 }
 
+// Git environment variables could point the checks at a different repository.
+function gitEnv(env = process.env) {
+  const out = {};
+  for (const [k, v] of Object.entries(env)) if (!k.startsWith('GIT_')) out[k] = v;
+  return out;
+}
+
+const realOrNull = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+
+// Is it safe to delete this clone? Only when git proves nothing of the user's would be lost:
+// it is its own repository (not a folder inside another one), has no uncommitted or untracked
+// changes, no commits or tags that no remote has (any branch, or a detached HEAD), and no
+// stashes. A clone without .git cannot be verified, and any failing git command means "keep".
+export function isDisposableClone(dir, { run = spawnSync } = {}) {
+  if (!isPlainDir(dir) || !fs.existsSync(path.join(dir, '.git'))) return false;
+  const git = (args) => run('/usr/bin/git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 30000, env: gitEnv() });
+  const okOut = (r) => (r && !r.error && r.status === 0 ? String(r.stdout || '').trim() : null);
+  const top = okOut(git(['rev-parse', '--show-toplevel']));
+  if (!top || realOrNull(top) !== realOrNull(dir)) return false;
+  for (const args of [
+    ['status', '--porcelain', '--untracked-files=all'],
+    ['rev-list', 'HEAD', '--branches', '--tags', '--not', '--remotes'],
+    ['stash', 'list'],
+  ]) {
+    const out = okOut(git(args));
+    if (out === null || out !== '') return false;
+  }
+  return true;
+}
+
 // --purge: removes legacy state files, legacy logs and verified legacy clones.
 // Directories are removed only after their known files are gone and they are empty;
-// a clone is removed only if its package.json names an old version and git reports no local changes.
+// a clone is removed only if its package.json names an old version and isDisposableClone()
+// confirms git has everything in it (otherwise it is listed in `kept`).
 export function purgeLegacy({ home = os.homedir(), keep = [], run = spawnSync } = {}) {
   const lp = legacyPaths(home);
   const removed = [], kept = [];
@@ -131,10 +162,7 @@ export function purgeLegacy({ home = os.homedir(), keep = [], run = spawnSync } 
     if (!isLegacyClone(dir)) continue;
     const resolved = path.resolve(dir);
     if (keep.some((k) => path.resolve(k) === resolved || path.resolve(k).startsWith(resolved + path.sep))) { kept.push(dir); continue; }
-    if (fs.existsSync(path.join(dir, '.git'))) {
-      const r = run('/usr/bin/git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8' });
-      if (r.status !== 0 || String(r.stdout || '').trim()) { kept.push(dir); continue; }
-    }
+    if (!isDisposableClone(dir, { run })) { kept.push(dir); continue; }
     fs.rmSync(dir, { recursive: true, force: true });
     removed.push(dir);
   }
