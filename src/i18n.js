@@ -42,7 +42,7 @@ export const STRINGS = {
     'cli.windowLeft': '{label}剩余 {pct}%',
     'cli.listSep': '，',
     'cli.noWindows': '无窗口数据',
-    'cli.relaunchScheduled': '将在 {sec} 秒后通过启动器重新打开 Codex（如正在运行会先退出）',
+    'cli.relaunchScheduled': '将在 {sec} 秒后通过启动器打开 Codex。如果 Codex 正以普通方式运行，会先弹窗询问是否重启，不会直接退出',
     'cli.confirmRestart': '需要重启 {app} 以开启调试端口，正在运行的任务会被中断。{detail}现在重启？',
 
     'err.optionValue': '选项 --{name} 缺少取值',
@@ -232,7 +232,7 @@ Options:
     'cli.windowLeft': '{label}: {pct}% left',
     'cli.listSep': ', ',
     'cli.noWindows': 'no limit windows',
-    'cli.relaunchScheduled': 'Codex will reopen through the launcher in {sec} s (it quits first if running)',
+    'cli.relaunchScheduled': 'Codex will open through the launcher in {sec} s. If it is already running normally, a dialog asks before restarting it; it is never quit without asking',
     'cli.confirmRestart': '{app} must restart to open the debug port; running tasks will be interrupted. {detail}Restart now?',
 
     'err.optionValue': 'Option --{name} needs a value',

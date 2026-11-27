@@ -134,6 +134,29 @@ test('I18N-02: --lang > config > macOS preferred language; zh* is zh-CN, anythin
   assert.equal(t('no.such.key', {}, 'zh-CN'), 'no.such.key');
 });
 
+test('relaunch message matches the flow: a running Codex is asked about, never quit first', async () => {
+  const zh = t('cli.relaunchScheduled', { sec: 15 }, 'zh-CN');
+  const en = t('cli.relaunchScheduled', { sec: 15 }, 'en');
+  assert.ok(!/先退出/.test(zh) && !/quits first/.test(en), 'no claim that Codex quits first');
+  assert.match(zh, /15 秒/);
+  assert.match(zh, /询问/);
+  assert.match(en, /15 s/);
+  assert.match(en, /asks before restarting/);
+  // The flow the message describes: the launcher's start --with-app finds Codex running normally,
+  // shows the restart dialog, and "Later" brings Codex forward without quitting it.
+  const { ensureDebugApp, CANCELLED } = await import('../src/lifecycle.js');
+  const calls = [];
+  const app = { name: 'Synthetic', path: '/Applications/Synthetic.app' };
+  const r = await ensureDebugApp({ appNames: ['Synthetic'], debugPort: 24567 }, { withApp: true }, {
+    log() {}, findApp: () => app, isRunning: () => true, appDebugPorts: () => [], probe: async () => ({ open: false, codex: false }), listeners: () => [],
+    codexBusy: () => ({ busy: false, reason: '' }), askDialog: () => { calls.push('dialog'); return 'later'; }, notify() {},
+    quitApp: async () => { calls.push('quit'); return true; }, launchWithPort: async () => { calls.push('launch'); return { ok: true }; },
+    openApp: () => calls.push('open'), pickFreePort: async () => 25001, persistPort() {}, confirm: async () => true, waitUntilIdle: async () => ({ result: 'idle' }),
+  });
+  assert.equal(r, CANCELLED);
+  assert.deepEqual(calls, ['dialog', 'open']);
+});
+
 test('I18N-03 / REG-22: dialogs return the button KEY whatever the language; text is escaped', () => {
   const buttons = [{ key: 'later', label: 'Later' }, { key: 'now', label: 'Restart "now"' }];
   const scripts = [];
