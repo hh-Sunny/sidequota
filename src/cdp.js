@@ -114,10 +114,11 @@ export class CdpSession {
     if (this.closed) return Promise.reject(new Error('CDP connection closed'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
+      // Not unref'd: the timer is what guarantees a pending call settles, so it must keep the
+      // process alive until then (it is cleared on the reply or when the connection closes).
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`${method} timed out`));
       }, timeoutMs);
-      timer.unref?.();
       this.pending.set(id, { resolve, reject, timer });
       try { this.ws.send(JSON.stringify({ id, method, params })); } catch (e) { clearTimeout(timer); this.pending.delete(id); reject(e); }
     });
