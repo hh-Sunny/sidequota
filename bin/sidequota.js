@@ -52,7 +52,13 @@ const commands = {
   relaunch: async () => (await import('../src/commands.js')).relaunch(parsed),
 };
 
-(commands[parsed.cmd] || commands.help)().catch((e) => {
+// A mistyped command must not look like success to a script or an AI assistant.
+if (!Object.hasOwn(commands, parsed.cmd)) {
+  console.error(t('cli.error', { message: t('err.unknownCommand', { name: parsed.cmd }) }));
+  process.exit(2);
+}
+
+commands[parsed.cmd]().catch((e) => {
   console.error(t('cli.error', { message: e.message }));
   if (parsed.cmd === 'install') console.log('INSTALL_RESULT=error');
   if (parsed.cmd === 'uninstall') console.log('UNINSTALL_RESULT=error');

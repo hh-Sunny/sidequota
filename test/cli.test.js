@@ -65,6 +65,16 @@ test('VER-04 / REG-20 (process level): --version prints the package version; inv
   assert.deepEqual(fs.readdirSync(HOME), before, 'nothing written to HOME');
 });
 
+test('a mistyped or unknown command exits 2 with an error instead of printing help as success', () => {
+  for (const cmd of ['instal', 'uninstal', 'constructor', '__proto__']) {
+    const r = runBin(cmd, '--lang', 'en');
+    assert.equal(r.status, 2, cmd);
+    assert.match(r.stderr, new RegExp(`^Error: Unknown command: ${cmd.replace(/_/g, '_')}`));
+    assert.equal(r.stdout, '');
+  }
+  for (const args of [[], ['help'], ['--help'], ['-h']]) assert.equal(runBin(...args).status, 0, `help: ${args.join(' ')}`);
+});
+
 test('PORT-10: help (both languages) and default config no longer mention 9222', () => {
   for (const loc of ['en', 'zh-CN']) {
     const help = t('cli.help', { version: VERSION }, loc);

@@ -46,6 +46,7 @@ export const STRINGS = {
     'cli.confirmRestart': '需要重启 {app} 以开启调试端口，正在运行的任务会被中断。{detail}现在重启？',
 
     'err.optionValue': '选项 --{name} 缺少取值',
+    'err.unknownCommand': '未知命令：{name}（运行 sidequota help 查看可用命令）',
     'err.port': '端口无效：{value}（需要 1024–65535 之间的整数）',
     'err.delay': '--{name} 无效：{value}（需要 0–300 之间的整数秒）',
     'err.lang': '语言无效：{value}（可选 auto、zh-CN、en）',
@@ -235,6 +236,7 @@ Options:
     'cli.confirmRestart': '{app} must restart to open the debug port; running tasks will be interrupted. {detail}Restart now?',
 
     'err.optionValue': 'Option --{name} needs a value',
+    'err.unknownCommand': 'Unknown command: {name} (run sidequota help to see the commands)',
     'err.port': 'Invalid port: {value} (an integer from 1024 to 65535)',
     'err.delay': 'Invalid --{name}: {value} (whole seconds from 0 to 300)',
     'err.lang': 'Invalid language: {value} (auto, zh-CN or en)',
