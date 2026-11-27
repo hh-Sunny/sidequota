@@ -409,3 +409,52 @@ test('unassigned usage stays unpriced even when a rate is configured for the buc
   assert.equal(totals(result).pricedTokens,0);
   assert.equal(totals(result).unpricedTokens,120);
 });
+
+// ---- P1-5 / P2-7 regressions (REG-05, REG-13) ----
+import { utimes } from 'node:fs/promises';
+
+// One session file per day under YYYY/MM/DD (Codex layout), each with one 120-token response
+// stamped and modified on that day, plus a stray old file with a later name in the same folder.
+async function dailyTree(days) {
+  const root = await mkdtemp(path.join(tmpdir(), 'usage-days-'));
+  for (let i = 0; i < days; i++) {
+    const day = new Date(NOW - i * 86400000);
+    const ymd = day.toISOString().slice(0, 10);
+    const dir = path.join(root, ...ymd.split('-'));
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, `rollout-${ymd}.jsonl`);
+    const ts = `${ymd}T10:00:00Z`;
+    await writeFile(file, [ctx(`t${i}`), response(`r${i}`, `t${i}`, usage(), ts)].map((r) => JSON.stringify({ ...r, timestamp: ts })).join('\n') + '\n');
+    const at = Date.parse(ts) / 1000;
+    await utimes(file, at, at);
+  }
+  return root;
+}
+
+test('REG-05: the file budget keeps the newest files, so "today" and "7 days" match a full scan', async () => {
+  const root = await dailyTree(10);
+  const full = await scan(root);
+  assert.equal(full.ranges.day.totals.totalTokens, 120);
+  assert.equal(full.ranges.week.totals.totalTokens, 7 * 120);
+  const three = await scan(root, { maxFiles: 3 });
+  assert.equal(three.ranges.day.totals.totalTokens, 120);
+  assert.equal(three.coverage.fileLimitReached, true);
+  assert.deepEqual(three.coverage.completeRanges, { day: true, week: false, month: false, all: false });
+  const seven = await scan(root, { maxFiles: 7 });
+  assert.equal(seven.ranges.week.totals.totalTokens, 7 * 120);
+  assert.equal(seven.coverage.completeRanges.week, true, 'only files older than the week were dropped');
+  assert.equal(full.coverage.completeRanges.all, true);
+});
+
+test('REG-13: growth of the active session file leaves every other file cached', async () => {
+  const root = await dailyTree(5);
+  const cache = new Map();
+  const first = await scan(root, { _cache: cache });
+  assert.equal(first.coverage.cacheHits, 0);
+  const today = new Date(NOW).toISOString().slice(0, 10);
+  const active = path.join(root, ...today.split('-'), `rollout-${today}.jsonl`);
+  await appendFile(active, JSON.stringify(response('r-extra', 't0')) + '\n');
+  const second = await scan(root, { _cache: cache });
+  assert.equal(second.coverage.cacheHits, 4);
+  assert.equal(second.ranges.day.totals.totalTokens, 240);
+});

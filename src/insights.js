@@ -107,7 +107,8 @@ async function discover(config, report) {
     }
   }
   await walk(config.sessionsDir, 0);
-  files.sort((a, b) => b.mtime - a.mtime || a.full.localeCompare(b.full));
+  // Newest first; equal times prefer the later YYYY/MM/DD path.
+  files.sort((a, b) => b.mtime - a.mtime || b.full.localeCompare(a.full));
   if (stopped) {
     report.filesFoundIsLowerBound = true;
     // Unvisited entries sort before everything seen; treat history older than the oldest seen file as incomplete.
@@ -441,7 +442,8 @@ export async function scanUsage(options = {}) {
       all: range(events, first, end, config, report, true)
     };
     const cut = report.incompleteBefore === null ? null : dateKey(report.incompleteBefore, config.formatter);
-    report.completeRanges = Object.fromEntries(Object.entries(ranges).map(([name, r]) => [name, cut === null || (r.start !== null && cut < r.start)]));
+    // "all" starts at the oldest record that was read, so it is complete only if nothing was dropped.
+    report.completeRanges = Object.fromEntries(Object.entries(ranges).map(([name, r]) => [name, cut === null || (name !== 'all' && r.start !== null && cut < r.start)]));
     return { status: 'ready', scannedAt: now, timeZone: config.timeZone, ranges, coverage: report, error: null };
   } catch {
     return shell('error', config?.timeZone || options.timeZone || 'UTC', 'Local usage history could not be read.');

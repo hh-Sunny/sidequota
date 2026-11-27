@@ -203,8 +203,8 @@ export async function install(opts = {}, overrides = {}) {
   if (deps.cleanupLegacyMenubar()) out(`${MARK.migrate} removed-legacy-menubar`);
 
   // ---- runtime ----
-  const copied = copyRuntime({ from: deps.packageRoot, to: P.runtime });
-  out(`✓ ${t('inst.runtime', { path: P.runtime })}${copied === 'same' ? '' : ''}`);
+  copyRuntime({ from: deps.packageRoot, to: P.runtime }); // 'same' when run from the runtime itself
+  out(`✓ ${t('inst.runtime', { path: P.runtime })}`);
 
   // ---- config: debug port ----
   let port;

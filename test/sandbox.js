@@ -2,10 +2,31 @@
 // HOME points at a fresh temporary folder for the whole test process, so nothing can reach the
 // real ~/Applications, ~/.sidequota, ~/Library or the Dock preferences.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+
+// Commands that would act on the real desktop (Dock, apps, dialogs, launchd) are refused for
+// the whole test process (DOCK-10). A test that needs them must inject a fake.
+const FORBIDDEN = [
+  [/(^|\/)defaults$/, (args) => args.some((a) => /com\.apple\.dock/i.test(a))],
+  [/(^|\/)(killall|launchctl|open|osascript|codesign)$/, () => true],
+];
+export const refused = [];
+for (const name of ['execFileSync', 'spawnSync', 'spawn', 'execFile']) {
+  const original = childProcess[name];
+  childProcess[name] = function guarded(file, args, ...rest) {
+    const list = Array.isArray(args) ? args.map(String) : [];
+    if (FORBIDDEN.some(([re, match]) => re.test(String(file)) && match(list))) {
+      refused.push([String(file), ...list]);
+      throw new Error(`test sandbox refused: ${file} ${list.join(' ')}`);
+    }
+    return original.call(this, file, args, ...rest);
+  };
+}
+syncBuiltinESMExports();
 
 const tmpRoot = fs.realpathSync(os.tmpdir());
 export const HOME = fs.realpathSync(fs.mkdtempSync(path.join(tmpRoot, 'sq-home-')));
