@@ -198,7 +198,7 @@ window.__sidequotaStrings = (() => {
     'set.lang.auto': ['跟随 Codex', 'Match Codex'],
     'set.lang.zh': ['简体中文', '简体中文'],
     'set.lang.en': ['English', 'English'],
-    'set.about': [`${NAME} {version} · 数据只在本机处理`, `${NAME} {version} · Data stays on this Mac`],
+    'set.about': [`${NAME} {version} · 非官方 · 数据只在本机处理`, `${NAME} {version} · Unofficial · Data stays on this Mac`],
 
     // ── 时间与时长片段 ──
     'dur.dh': ['{d}天{h}时', '{d}d {h}h'],

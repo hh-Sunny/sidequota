@@ -67,7 +67,7 @@ test('CI-05 / M9: package contents whitelist and size limit', () => {
   const ok = ['package.json', 'LICENSE', 'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'PRIVACY.md', 'SECURITY.md',
     'bin/sidequota.js', 'src/commands.js', 'config/default.json'].map((p) => ({ path: p }));
   assert.deepEqual(checkPackList({ files: ok, size: 1000 }), []);
-  for (const bad of ['test/core.test.js', 'docs/preview-dark.png', 'CLAUDE.md', 'AGENTS.md', 'install.sh', 'uninstall.sh', 'demo/index.html', 'scripts/lib.js', '.github/workflows/test.yml']) {
+  for (const bad of ['test/core.test.js', 'docs/images/sidebar-en-light.png', 'CLAUDE.md', 'AGENTS.md', 'install.sh', 'uninstall.sh', 'demo/index.html', 'scripts/lib.js', '.github/workflows/test.yml']) {
     assert.equal(checkPackList({ files: [...ok, { path: bad }], size: 1000 }).length, 1, bad);
   }
   assert.equal(checkPackList({ files: ok, size: MAX_PACKED_BYTES + 1 }).length, 1);

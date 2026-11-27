@@ -664,7 +664,7 @@ test('settings change style, sidebar time, pace and language and persist them', 
   assert.equal(api.locale, 'en');
   assert.equal(api.card.tabQuota.textContent, 'Limits');
   assert.equal(api.dock.getAttribute('aria-label'), 'SideQuota usage');
-  assert.match(api.card.settings.querySelector('.about').textContent, /^SideQuota 1\.0\.0-test · Data stays on this Mac$/);
+  assert.match(api.card.settings.querySelector('.about').textContent, /^SideQuota 1\.0\.0-test · Unofficial · Data stays on this Mac$/);
   page.click(api.card.back);
   assert.equal(api.popView, 'quota');
   same(api.root.activeElement, api.card.tabQuota);

@@ -17,24 +17,28 @@
   gh search repos sidequota --limit 5
   ```
 
-- [ ] **需决定**：npm 没有"预留名字"的功能，只能靠发布一个版本占住。两种做法：
-  - A. 现在就发布 `1.0.0-rc.1`（见第 5 节的发布步骤，加 `--tag next`）。代价：npm 上的包内容是公开的，等于在仓库公开前就公开了代码。第一次发布时 registry 可能同时把它设成 `latest`，发布后用 `npm dist-tag ls sidequota` 检查。
-  - B. 仓库公开当天第一时间发布 `1.0.0`，承担在此之前被抢注的风险；发布前一天再查一次名字（PRD 4.2）。
-- [ ] 不论选哪种，都不要发布空的占位包（npm 的规则不鼓励占位包，也会让 `npx -y sidequota@latest` 装到无效代码）。
+- [x] **已定（2026-11-28）**：npm 没有"预留名字"的功能，只能靠发布一个版本占住。可选的做法有三种：
+  - A. 现在就发布 `1.0.0-rc.1`。代价：在仓库公开前就公开了代码。
+  - B. 仓库公开当天再发布 `1.0.0`，承担在此之前被抢注的风险。
+  - C. **（采用）** 发布 `0.0.1` 占位版：只有 README 和 `package.json`，不含代码，也不安装任何东西。
+- 采用 C 的代价和对应做法：
+  - npm 不鼓励长期只占名字，所以正式版要在几周内发布。
+  - 占位期间 `npx -y sidequota@latest install` 会报"找不到可执行文件"，不会运行任何代码。私有测试者照第 2 节用本地 tgz 安装，不受影响。
+  - `update` 会把 `0.0.1` 当成旧版本，不会降级。发布 `1.0.0` 后 `latest` 自动指向新版本；之后可以用 `npm deprecate sidequota@0.0.1 "placeholder"` 标记占位版。
 
 ## 1. npm 账号
 
 - [ ] 登录 npmjs.com，开启双重验证，模式选 "Authorization and writes"（`npm profile enable-2fa auth-and-writes`）。
 - [ ] 本机确认登录的是正确账号：`npm whoami`。
 - [ ] 包发布后，在包的 Settings → Publishing access 选择 "Require two-factor authentication and disallow tokens"。
-- [ ] **需决定：Trusted Publishing 与 provenance**。现状和 PRD M11 不一致：
+- [x] **已定（2026-11-28）：Trusted Publishing 与 provenance 在仓库转公开时再加**（PRD M11"时机"）。在此之前的现状：
   - 现在的 `.github/workflows/release.yml` 只生成 GitHub Release **草稿**（附 npm 包文件和 SHA-256），**不会**执行 `npm publish`；`test/static.test.js` 也断言工作流里没有 `npm publish`。所以目前是维护者手动发布，npm 上不会有 provenance。
   - 想按 PRD 用 Trusted Publishing（OIDC，不存长期 token）并带 provenance，需要研发在 `release.yml` 里加一个带 `id-token: write` 权限、执行 `npm publish --provenance --access public` 的步骤（rc 版本加 `--tag next`），并同步修改那条静态测试。provenance 要求仓库是公开的。
-  - npm 端配置：包已存在后，在包的 Settings → Trusted Publisher 选 GitHub Actions，填 owner `hh-Sunny`、repository `sidequota`、workflow `release.yml`。也就是说，第一个版本仍需手动发布。
+  - npm 端配置：包已存在后，在包的 Settings → Trusted Publisher 选 GitHub Actions，填 owner `hh-Sunny`、repository `sidequota`、workflow `release.yml`。包必须先存在才能配置；第 0 节的 `0.0.1` 占位版发布后，这一步就可以做，`1.0.0` 也就可以由 CI 发布。
 
 ## 2. GitHub 仓库（私有期间即可完成）
 
-- [ ] **Secrets**：Settings → Secrets and variables → Actions → New repository secret，名称 `SENSITIVE_WORDS`，内容与本地 `.sensitive-words` 的词表一致（逗号或换行分隔）。CI 的 `npm run check` 会用它扫描，命中时只报文件和行号，不回显词本身。来自 fork 的 PR 拿不到这个 secret，只会做路径扫描。
+- [x] **Secrets**（2026-11-28 已设置，用 `gh secret set SENSITIVE_WORDS --repo hh-Sunny/sidequota < .sensitive-words` 从本地词表上传；词表有变化时重新执行这条命令）：Settings → Secrets and variables → Actions → New repository secret，名称 `SENSITIVE_WORDS`，内容与本地 `.sensitive-words` 的词表一致（逗号或换行分隔）。CI 的 `npm run check` 会用它扫描，命中时只报文件和行号，不回显词本身。来自 fork 的 PR 拿不到这个 secret，只会做路径扫描。
 - [ ] **分支保护**（Settings → Branches 或 Rules → Rulesets，目标 `main`）：
   - 合并必须通过 PR；
   - 必须通过的检查：`macOS / Node 22`、`macOS / Node 24`；
@@ -55,7 +59,7 @@
   ```
 
   如有命中，公开前需要重写历史，或改为只推送干净的历史。
-- [ ] **需决定：旧图片**。`docs/preview-dark.png`、`docs/preview-light.png`、`docs/styles.gif`、`docs/usage-models.gif`、`docs/usage-sidebar.gif`、`docs/usage-tools.gif` 是旧设计、旧名称，README 和演示页都已不再引用（`demo/index.html` 的 `og:image` 已改为 `docs/images/sidebar-en-light.png`），可以直接删除。
+- [x] **旧图片已删除（2026-11-28）**：`docs/preview-dark.png`、`docs/preview-light.png`、`docs/styles.gif`、`docs/usage-models.gif`、`docs/usage-sidebar.gif`、`docs/usage-tools.gif` 是旧设计、旧名称，README 和演示页都已不再引用（`demo/index.html` 的 `og:image` 已改为 `docs/images/sidebar-en-light.png`）。它们仍在 git 历史里，属于公开内容，不含敏感信息。
 - [ ] 通读 README 首屏（中英各一遍），确认能说出"这是什么、装在哪、有什么风险"；PRD M7 要求找 3 个人走查。
 - [ ] 3 位外部测试者用"发给 AI 助手"的方式安装成功（PRD 阶段 1 退出条件）。私有期间可以先 `npm pack`，再在测试账户上安装：
 

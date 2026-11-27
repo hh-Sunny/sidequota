@@ -344,7 +344,7 @@ v1.0 把"填充色"（图形，要求 ≥ 3:1）和"文字色"（≥ 4.5:1）拆
 | 在侧栏显示今日 Token | 开关 + 说明"每 5 分钟最多读取一次本机日志，窗口隐藏时暂停" | 开 |
 | 显示节奏标记 | 开关 | 开 |
 | 语言 | 分段：跟随 Codex / 简体中文 / English | 跟随 Codex |
-| 关于 | `{{NAME}} 1.0 · 数据只在本机处理` | — |
+| 关于 | `{{NAME}} 1.0 · 非官方 · 数据只在本机处理`（"非官方"标识，2026-11-28 定） | — |
 
 偏好存在 `localStorage`，键名 `{{name-id}}:style`、`:time`、`:density`、`:today`、`:pace`、`:lang`；首次读取时迁移旧键 `chatgpt-usage-visualizer:style/time`。
 
@@ -552,7 +552,7 @@ const STRINGS = {
   'set.lang.auto':           ['跟随 Codex', 'Match Codex'],
   'set.lang.zh':             ['简体中文', '简体中文'],
   'set.lang.en':             ['English', 'English'],
-  'set.about':               ['{{NAME}} {version} · 数据只在本机处理', '{{NAME}} {version} · Data stays on this Mac'],
+  'set.about':               ['{{NAME}} {version} · 非官方 · 数据只在本机处理', '{{NAME}} {version} · Unofficial · Data stays on this Mac'],
 
   // ── 时间与时长片段（规则见 §11.3 / §11.4）──
   'dur.dh':                  ['{d}天{h}时', '{d}d {h}h'],
@@ -664,7 +664,7 @@ const STRINGS = {
    - **窗口高度滑杆（480~900px）**：直接展示 L → M → S → XS 的降级，这是 v1.0 的关键卖点
    - 保留"模拟消耗 / 重置"按钮；角落固定"模拟数据"标记。
 4. **三张说明卡**：一眼可读（剩余 % + 倒计时）/ 不打扰（无弹窗、无逐秒跳动）/ 只在本机（不上传、不读取凭证）。
-5. **四种样式画廊**（复用 `styles.gif` 或直接渲染真实组件）。
+5. **四种样式画廊**（直接渲染真实组件；旧的 `styles.gif` 已于 2026-11-28 删除）。
 6. **安装**：AI 一句话安装 + 手动三步；卸载说明。
 7. **常见问题**与免责声明。
 
@@ -674,7 +674,7 @@ const STRINGS = {
 - 场景按钮直接拼 payload（现有 `payload()` 的扩展）；"窗口高度"通过改变模拟窗口高度触发真实测量逻辑，不要伪造档位。
 - 窄屏（< 800px）：窗口模型整体 `transform: scale()` 适配宽度，控制带改为横向滚动的标签组。
 - 不引入任何第三方脚本、字体或统计（与隐私承诺一致）。
-- `<title>`：`{{NAME}} — Codex 侧栏额度看板`；补 `og:image`（用 `preview-light.png`）。
+- `<title>`：`{{NAME}} — Codex 侧栏额度看板`；补 `og:image`（用 `docs/images/sidebar-en-light.png`；旧的 `preview-light.png` 已删除）。
 
 ---
 
