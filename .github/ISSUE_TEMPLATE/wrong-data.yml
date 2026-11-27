@@ -1,0 +1,77 @@
+name: Wrong or stale numbers / 数据不对
+description: Limits, reset times or usage statistics differ from Codex's own Settings → Usage, or never update. / 额度、重置时间或用量统计与 Codex 自己的"设置 → 用量"不一致，或一直不更新。
+title: "[data] "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Usage statistics are an estimate from local session logs, not a bill; "partial" means not every log was scanned. Limits come from `codex app-server` or, as a fallback, from session logs ("from session logs" in the card), which only update while you chat.
+        用量统计是根据本机会话日志的估算，不是账单；"部分记录"表示没有扫描到全部日志。额度来自 `codex app-server`，备用时来自会话日志（卡片显示"来自会话记录"），只在你对话时更新。
+
+        **Privacy first / 先检查隐私**: `doctor` output and logs may contain folder and executable names; `sidequota insights` output contains model names and MCP tool names. Read them before posting and replace anything private with `…`. Never post `~/.codex/auth.json`, session logs or conversation text.
+        `doctor` 输出和日志可能包含文件夹名和可执行文件名；`sidequota insights` 的输出包含模型名和 MCP 工具名。提交前请先通读，把不想公开的内容替换为 `…`。不要贴 `~/.codex/auth.json`、会话日志或对话内容。
+  - type: input
+    id: version
+    attributes:
+      label: SideQuota version / 版本
+      description: "`sidequota --version` (npx installs: `node ~/.sidequota/runtime/bin/sidequota.js --version`)"
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: Which numbers? / 哪部分数据
+      multiple: true
+      options:
+        - 5-hour limit / 5 小时额度
+        - Weekly limit / 每周额度
+        - Reset time or countdown / 重置时间或倒计时
+        - Today's tokens (sidebar) / 侧栏今日 Token
+        - Usage tab (totals, models, heatmap) / 用量统计页（总量、模型、热力图）
+        - Sync status (stale, sync failed, helper stopped) / 同步状态（过期、同步失败、同步程序已停止）
+    validations:
+      required: true
+  - type: textarea
+    id: compare
+    attributes:
+      label: SideQuota vs. Codex / 对比
+      description: What SideQuota shows, what Codex's Settings → Usage shows, and when you looked (with time zone). Screenshots welcome; crop out conversations. / SideQuota 显示的数值、Codex"设置 → 用量"显示的数值，以及查看时间（含时区）。欢迎附截图，请裁掉对话内容。
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Data source shown in the card / 卡片显示的数据来源
+      options:
+        - Auto sync / 自动同步
+        - From session logs / 来自会话记录
+        - Sync failed / 同步失败
+        - Not sure / 不确定
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor output / doctor 输出
+      description: "`sidequota doctor` (npx installs: `node ~/.sidequota/runtime/bin/sidequota.js doctor`). It shows what app-server and the session logs report right now. / 它会显示 app-server 和会话日志此刻读到的额度。"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines / 日志
+      description: "`grep -F '[sidequota]' ~/Library/Logs/sidequota.log | tail -n 40`"
+      render: text
+  - type: textarea
+    id: insights
+    attributes:
+      label: Usage statistics (optional) / 用量统计（可选）
+      description: "Only for Usage tab problems: the `coverage` part of `sidequota insights` output. Remove model and tool names you do not want to share. / 仅在用量统计有问题时填写：`sidequota insights` 输出中的 `coverage` 部分。请删掉不想公开的模型名和工具名。"
+      render: json
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / 隐私确认
+      options:
+        - label: I read the pasted output and screenshots and removed anything private. / 我已通读粘贴的内容和截图并删除了隐私信息。
+          required: true

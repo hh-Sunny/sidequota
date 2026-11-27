@@ -1,0 +1,75 @@
+name: Widget not showing / 组件不显示
+description: SideQuota is installed but the widget does not appear in the Codex sidebar, or the log says mount-missing. / 已安装但侧栏里没有组件，或日志提示 mount-missing（找不到挂载点）。
+title: "[widget] "
+labels: ["widget"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before you file / 提交前**: open Codex from the launcher (not the original app), then compare the log with the [FAQ](https://github.com/hh-Sunny/sidequota#faq). If the log says `[sidequota] mount-missing`, try `sidequota update` first.
+        请先从启动器（不是原应用）打开 Codex，再对照[常见问题](https://github.com/hh-Sunny/sidequota/blob/main/README.zh-CN.md#常见问题)查看日志。日志里有 `[sidequota] mount-missing` 时，请先运行 `sidequota update`。
+
+        **Privacy first / 先检查隐私**: logs and `doctor` output may contain folder names, app names and executable names. Read them before posting and replace anything private with `…`. Never post `~/.codex/auth.json`, session logs or conversation text.
+        日志和 `doctor` 输出可能包含文件夹名、应用名和可执行文件名。提交前请先通读，把不想公开的内容替换为 `…`。不要贴 `~/.codex/auth.json`、会话日志或对话内容。
+  - type: input
+    id: version
+    attributes:
+      label: SideQuota version / 版本
+      description: "`sidequota --version` (npx installs: `node ~/.sidequota/runtime/bin/sidequota.js --version`)"
+    validations:
+      required: true
+  - type: input
+    id: codex
+    attributes:
+      label: Codex app and version / Codex 应用与版本
+      description: App name (Codex or ChatGPT) and its version from the About window. / 应用名（Codex 或 ChatGPT）和"关于"窗口里的版本号。
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Codex interface language / Codex 界面语言
+      options:
+        - English
+        - 简体中文
+        - Other / 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: sidebar
+    attributes:
+      label: Sidebar / 侧栏形态
+      options:
+        - Icon rail (collapsed) / 图标栏（收起）
+        - Expanded sidebar / 展开侧栏
+        - Both / 两种都有问题
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor output / doctor 输出
+      description: "Run `sidequota doctor` while Codex is open from the launcher (npx installs: `node ~/.sidequota/runtime/bin/sidequota.js doctor`). / 在从启动器打开 Codex 的情况下运行 `sidequota doctor`（npx 安装：`node ~/.sidequota/runtime/bin/sidequota.js doctor`）。"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log / 日志
+      description: "`tail -n 80 ~/Library/Logs/sidequota.log`"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What do you see? / 现象
+      description: Window height, whether the widget appeared before, a screenshot of the sidebar (crop out conversations). / 窗口高度、之前是否显示过、侧栏截图（请裁掉对话内容）。
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / 隐私确认
+      options:
+        - label: I read the pasted output and screenshots and removed anything private. / 我已通读粘贴的内容和截图并删除了隐私信息。
+          required: true

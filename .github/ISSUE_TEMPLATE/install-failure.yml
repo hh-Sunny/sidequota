@@ -1,0 +1,74 @@
+name: Install failed / 安装失败
+description: sidequota install (or install.sh) did not finish with INSTALL_RESULT=ok. / sidequota install（或 install.sh）没有以 INSTALL_RESULT=ok 结束。
+title: "[install] "
+labels: ["install"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy first / 先检查隐私**: the output below may contain folder names, app names and process names. Read it before posting and replace anything private with `…`. Never post `~/.codex/auth.json`, session logs or conversation text.
+        下面贴的输出可能包含文件夹名、应用名和进程名。提交前请先通读，把不想公开的内容替换为 `…`。不要贴 `~/.codex/auth.json`、会话日志或对话内容。
+
+        Security problems go to a [private advisory](https://github.com/hh-Sunny/sidequota/security/advisories/new), not here. / 安全问题请走[私下报告](https://github.com/hh-Sunny/sidequota/security/advisories/new)。
+  - type: dropdown
+    id: method
+    attributes:
+      label: How did you install? / 安装方式
+      options:
+        - npx -y sidequota@latest install
+        - npm i -g sidequota && sidequota install
+        - git clone + ./install.sh
+        - An AI assistant following AGENTS.md / AI 助手按 AGENTS.md 安装
+        - Other / 其他
+    validations:
+      required: true
+  - type: checkboxes
+    id: upgrade
+    attributes:
+      label: Upgrade / 升级
+      options:
+        - label: An older version (chatgpt-usage-visualizer / codex-usage-countdown) was installed before. / 之前装过旧版本（chatgpt-usage-visualizer / codex-usage-countdown）。
+  - type: input
+    id: result
+    attributes:
+      label: Result line / 结果行
+      description: The INSTALL_RESULT=… line at the end of the output, and the exit code if you know it. / 输出末尾的 INSTALL_RESULT=… 行，以及退出码（如果知道）。
+      placeholder: INSTALL_RESULT=error
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Full install output / 完整安装输出
+      description: Copy everything the command printed. / 复制命令打印的全部内容。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / 环境
+      description: |
+        Run these and paste the output. / 运行以下命令并粘贴输出：
+        ```
+        sw_vers -productVersion
+        uname -m
+        node -v
+        command -v node
+        ls /Applications ~/Applications 2>/dev/null | grep -i -E 'codex|chatgpt'
+        ```
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else? / 补充说明
+      description: What you expected, what you tried, screenshots of dialogs. / 预期结果、尝试过的办法、对话框截图。
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / 隐私确认
+      options:
+        - label: I read the pasted output and removed anything private. / 我已通读粘贴的内容并删除了隐私信息。
+          required: true
