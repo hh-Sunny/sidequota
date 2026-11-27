@@ -509,6 +509,7 @@
     .it:hover, .it:focus-visible { background: var(--btnhover); }
     .dock.dim > .it { opacity: .55; }
     .lbl { font-size: 11px; line-height: 14px; color: var(--muted); white-space: nowrap; }
+    .lbl:empty::before { content: '\\200b'; }
     :host([data-compact]) .lbl { font-size: 10px; line-height: 13px; }
     .dock[data-tier="S"] .lbl, .dock[data-tier="XS"] .lbl { font-size: 10px; line-height: 12px; }
     .cd { font-size: 10px; line-height: 13px; letter-spacing: -.2px; font-variant-numeric: tabular-nums; white-space: pre; text-align: center; color: var(--fg); }
@@ -957,7 +958,8 @@
           ring.pace(prefs.pace === 'on' ? x.pace : null);
         } else icon.update(x);
         if (pct2) { setText(pct2, x.pctText); setCls(pct2, `pct2${tClass(x.lv) ? ` ${tClass(x.lv)}` : ''}`); }
-        if (tl) fitText(tl, timeLabel(), compact ? 10 : 11);
+        // 重置中：值已经是"重置中"，不再显示"距重置/重置时间"标签（QA-16）；空标签仍占一行，布局不跳
+        if (tl) fitText(tl, x.resetting ? '' : timeLabel(), compact ? 10 : 11);
         fitText(cd, railTime(x), compact ? 9.5 : 10, x.usedUp ? 700 : 400);
         setCls(cd, `cd${x.usedUp ? ' bold' : ''}`);
         maybePulse(x, pulseTarget);

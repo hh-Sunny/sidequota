@@ -277,6 +277,31 @@ test('warn, danger, used-up and resetting windows are styled by state, not only 
   assert.ok(api.items[0].el.querySelector('.spin'), 'resetting spins a short arc');
 });
 
+test('QA-16: a resetting window drops its "resets in" label instead of contradicting "Resetting"', () => {
+  const cases = [
+    ['zh-CN', {}, { countdown: '距重置', deadline: '重置时间' }, '重置中'],
+    ['en', { lang: 'en', anchorLabel: 'Usage', navigatorLanguage: 'en' }, { countdown: 'Resets in', deadline: 'Resets at' }, 'Resetting'],
+  ];
+  for (const [locale, opts, labels, resetting] of cases) {
+    for (const timeDisplay of ['countdown', 'deadline']) {
+      const where = `${locale}/${timeDisplay}`;
+      const { api, send } = setup({ ...opts, config: { locale, timeDisplay } });
+      const timeLabel = (i) => api.items[i].el.querySelectorAll('.lbl')[1].textContent;
+      const height = api.tierHeight(api.tier, api.view());
+      send({ used5: 96, reset5: -2 });
+      assert.equal(api.tier, 'L', where);
+      assert.equal(api.items[0].el.querySelector('.cd').textContent, resetting, where);
+      assert.equal(timeLabel(0), '', `${where}: no "${labels[timeDisplay]}" above "${resetting}"`);
+      assert.equal(timeLabel(1), labels[timeDisplay], `${where}: the other window keeps its label`);
+      assert.equal(api.tierHeight(api.tier, api.view()), height, `${where}: the empty label keeps its line, so nothing jumps`);
+      send({ used5: 3, reset5: 5 * HOUR });
+      assert.equal(timeLabel(0), labels[timeDisplay], `${where}: the label returns with the new window`);
+    }
+  }
+  const css = setup().api.root.querySelector('style').textContent;
+  assert.match(css, /\.lbl:empty::before\s*\{\s*content:/, 'an empty label still takes one line');
+});
+
 test('stale data keeps the countdown but mutes fills and shows a hollow dot', () => {
   const { api, send } = setup();
   send({ syncedAgo: 700000 });
