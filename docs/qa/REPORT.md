@@ -10,13 +10,14 @@
 - 自动化：**398 个用例全部通过**（基线 372 个），`npm run check` 全部通过。
 - 代码层面：审计中的 5 个 P1 全部已修，并且都有回归测试；QA 和运营共发现 5 个小缺陷，已全部修复并补测试。没有发现 P0，也没有未关闭的代码层面 P1。
 - 测试时发现的 3 个文档 P1（QA-01 至 QA-03）已在合并运营分支 `ops/v1.0` 后关闭（合并提交 `d3d82fa` 上复核，见 §6）。合并后整套 398 个用例和 `npm run check` 仍全部通过，`check-version.js --tag v1.0.0-rc.1` 通过。
-- 准入结论：**可以进入私有验收**，即维护者按 §8 的清单在真机上验收。**不满足发布准入**，原因见 §7（CI 矩阵未跑、真机清单未执行、QA-09 和两项待决定）。
+- 第二轮（2026-11-27）：修复 QA-09、QA-10、QA-16、QA-18，以及 CI 和集成时发现的 QA-20、QA-21；整套增至 **418 个用例，全部通过**；GitHub Actions 上 Node 22 / 24 全部通过。
+- 准入结论：**可以进入私有验收**，即维护者按 §8 的清单在真机上验收。**不满足发布准入**，原因见 §7（真机清单未执行、两项待决定）。
 
 ## 1. 测试总数和结果
 
 | 项目 | 基线（aada1db） | 本轮结束 |
 |---|---|---|
-| `HOME=$(mktemp -d) node --test "test/*.test.js"` | 372 通过 / 0 失败 | **398 通过 / 0 失败** |
+| `HOME=$(mktemp -d) node --test "test/*.test.js"` | 372 通过 / 0 失败 | **398 通过 / 0 失败**（第二轮修复后 418 通过 / 0 失败；CI Node 22 / 24 通过） |
 | `npm run check`（语法、版本、打包内容、敏感词） | 通过 | 通过（打包约 127 KB、34 个文件；合并运营文档后约 156 KB、37 个文件，上限 200 KB） |
 
 各文件用例数：cdp 42、cli 19、core 22、dock 6、**doctor 5（新）**、insights 45、insightsView 14、install 25、lifecycle 27、migration 18、port-lock 10、**privacy-security 7（新）**、**qa-regressions 6（新）**、safety 35、static 9、update 15、widget 59、widgetLayout 21、widgetStrings 13。
@@ -108,7 +109,7 @@
 | PORT-02 | ✅ | lifecycle：`PORT-02` | |
 | PORT-03 | ✅ | lifecycle：`PORT-03`；install：`ports: …`；migration：`MIG-03`（保留旧的 9222） | |
 | PORT-04 | ✅ | install：`ports: …`；lifecycle：`PORT-08`；doctor：`PRD 4.4-5` | 设计已变更：端口保存在 config.json，运行中的端口从 Codex 命令行读取 |
-| PORT-05 | ✅ | lifecycle：`REG-01 / PORT-05`；port-lock：`PORT-05` | 只识别 Chromium 类调试器，见 QA-09 |
+| PORT-05 | ✅ | lifecycle：`REG-01 / PORT-05`；port-lock：`PORT-05` | 非调试器占用也会被识别（QA-09 已修） |
 | PORT-06 | — | — | 未采用 DevToolsActivePort |
 | PORT-07 | ✅ | qa-regressions：`PORT-07`；cdp：不可信端点 | |
 | PORT-08 | ✅ | lifecycle：`PORT-08`；install：`Codex states after install` | |
@@ -189,7 +190,7 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 
 | 编号 | 状态 | 测试或证据 | 说明 |
 |---|---|---|---|
-| P1-1 | 已修有测试 | lifecycle REG-01 ×2、PORT-02/03 | 端口归属只识别调试器，非调试器占用见 QA-09 |
+| P1-1 | 已修有测试 | lifecycle REG-01 ×2、PORT-02/03 | 非调试器占用端口也已处理（QA-09 已修） |
 | P1-2 | 已修有测试（代码和文档） | install REG-02；doctor INST-07；privacy-security（只绑定回环地址） | 已加 `--remote-debugging-address=127.0.0.1`。卸载和后台退出时提示端口仍开；doctor 显示地址和监听进程。SECURITY.md 已写明威胁模型和缓解措施（合并 `ops/v1.0`） |
 | P1-3 | 已修有测试 | core REG-03 ×3 | 另加了 `uncaughtException` / `unhandledRejection` 兜底 |
 | P1-4 | 已修有测试 | install REG-04 ×2 | 启动器每次运行时查找 Node 并检查主版本 |
@@ -266,7 +267,7 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 | 已修 P2-1 至 P2-8、P2-10 至 P2-22、P2-24、P2-25；P2-8 只做了上下文过滤 | 基本属实：P2-8 另有 10 秒节流；P2-1 的停止文案未改（QA-11）；P2-13(c) 未做 |
 | 没做 DevToolsActivePort（PORT-06） | 属实，不适用 |
 | 安装脚本只做静态检查；doctor 输出没测；没做性能基准和 shellcheck | 属实。QA 补了 doctor 测试（5 项）和 10 万条记录的性能诊断；shellcheck 仍没有 |
-| `purgeLegacy` 在有未提交、未推送、stash、无 remote、无 .git、git 失败时保留目录 | 属实，migration 中 7 种情况、git 失败和无 .git 都有测试。另见 QA-18（被忽略的文件不在检查范围） |
+| `purgeLegacy` 在有未提交、未推送、stash、无 remote、无 .git、git 失败时保留目录 | 属实，migration 中 7 种情况、git 失败和无 .git 都有测试。被忽略的文件也已纳入检查（QA-18 已修） |
 | 前端已修 P2-1、P2-9、P2-16、P2-23 | P2-9、P2-16 属实；P2-1 部分（文案）；P2-23 缺上报，QA 已补 |
 | 档位：≤500 P，520–580 XS，600–640 S，660–700 M，≥720 L | 基本属实；L 实际从 728px 开始（QA-15） |
 | 任何高度、拖动方向、90%/125% 缩放下都不溢出 | 稳定状态下属实；拖动过程中 1 秒内的瞬时状态无法在无头环境验证 |
@@ -287,32 +288,34 @@ DOCK-01 至 DOCK-10 全部 ✅。测试分布在 install（`M10 / DOCK-01`、`DO
 | QA-06 | P2（运营发现，已确认） | `widgetSource()` 没有把 `today`、`pace`、`density` 放进注入配置，用户配置 `"today": false` 等不起作用 | 配置 `today:false`，900px 侧栏仍为 L 档 | **已修** `70b6bdb`（只在用户配置时传入；default.json 不变） |
 | QA-07 | P2（运营发现，已确认） | 旧 localStorage 键复制后没有删除，违反 PRD 4.4 第 7 步和验收 C | widget 测试原本断言旧键保留 | **已修** `e1dfad2`（确认写入后再删除，失败时静默） |
 | QA-08 | P2（运营发现，已确认） | `relaunch` / `install --relaunch` 的提示说 Codex“会先退出”，实际是弹窗询问，不会直接退出 | 读 `lifecycle.ensureDebugApp` | **已修** `1c79c1a`（中英文同步） |
-| QA-09 | P2 | 配置端口被**非调试器**程序占用（普通 HTTP 服务或任意 TCP 监听）时，被当成“端口未开”：不换端口，Codex 带该端口启动后调试端口开不起来，30 秒后报“调试端口没有打开”，之后每次点击都失败，直到用户用 `--port` 换端口。只有被另一个 Chromium 调试器占用时才会换端口 | 在 127.0.0.1 起一个返回 404 的 HTTP 服务或裸 TCP 监听：`probeDebugPort` 返回 `{open:false}`，而 `lsof` 能看到监听者 | 未修，归研发。建议启动前用 `listeners(port)` 判断占用（排除 Codex 自身 PID），`launchWithPort` 超时时同样判断。影响 M3 验收和 §8 B7 |
-| QA-10 | P2 | 圆环百分比文字比环内径宽：S 档（28px）两位数贴边、“100%”压环；XS 双环的所有数值都压在内环上；M 档“100%”贴边 | 演示页 `?static&lang=zh-CN&h=600`（S）、`h=540`（XS）；或把用量改为 0% | 未修，属视觉取舍，归前端/设计。建议按内径缩放文字 |
+| QA-09 | P2 | 配置端口被**非调试器**程序占用（普通 HTTP 服务或任意 TCP 监听）时，被当成“端口未开”：不换端口，Codex 带该端口启动后调试端口开不起来，30 秒后报“调试端口没有打开”，之后每次点击都失败，直到用户用 `--port` 换端口。只有被另一个 Chromium 调试器占用时才会换端口 | 在 127.0.0.1 起一个返回 404 的 HTTP 服务或裸 TCP 监听：`probeDebugPort` 返回 `{open:false}`，而 `lsof` 能看到监听者 | **已修** `982f0eb`：新增 `portOccupant()`（`lsof` 查占用者并排除 Codex 自身 PID，查不到时在 127.0.0.1 短暂绑定试探），启动前和 `launchWithPort` 超时时都按“被其他调试器占用”的规则处理；配置端口会被替换并保存，`--port` 指定的端口仍拒绝而不替换；`port-foreign` 日志写明占用者。lifecycle 中用真实 TCP 监听和 404 HTTP 服务各测一次。§8 B7 仍需真机确认 |
+| QA-10 | P2 | 圆环百分比文字比环内径宽：S 档（28px）两位数贴边、“100%”压环；XS 双环的所有数值都压在内环上；M 档“100%”贴边 | 演示页 `?static&lang=zh-CN&h=600`（S）、`h=540`（XS）；或把用量改为 0% | **已修** `d14f7ab`：文字按环内径排版，放不下时依次缩小字号（不低于 10px，极窄栏 9.5px）、去掉 %；XS 的数值移到环下方一行，XS 块高 78→93px，因此 XS 起始高度从 520 变为 540（520 为 P 档）。无头 Chrome 扫描 480–1000px、中英文：0/9/42/100% 在各档都不压环，任何高度都没有溢出 |
 | QA-11 | P2（待决定） | “已停止”的提示仍是“同步程序已停止，请退出 Codex 后从程序坞重新打开”（`tip.stopped` / `ft.stopped`）。与 TEST-PLAN REG-06 的预期冲突，与 DESIGN §5 一致。只在 120 秒没有推送、再过 60 秒宽限后才出现 | 无头 Chrome 唤醒模拟 | 留给用户决定文案 |
 | QA-12 | P2（待决定） | 系统通知：Codex 以普通方式重开（P2-25）、启动早期失败（P2-19）、选择“任务完成后确认重启”时各发一次系统通知。PRD 6.3 第 5 条写“不弹系统通知” | safety、lifecycle 中的通知断言 | 留给用户：在 PRD 中把“助手自身状态”列为例外，或改为只写日志 |
 | QA-13 | P2 | 用量统计在 10 万条记录上限时，最长事件循环阻塞 166–230 ms（审计前约 450 ms；TEST-PLAN 示例阈值 150 ms）。只在统计页打开时发生，最多每 30 秒一次 | qa-regressions `REG-13 / P2-7` 的诊断输出 | 未修，归研发评估 |
 | QA-14 | P2（待真机） | 组件只在加载、重新挂载或在设置里改语言时重新判断语言。如果 Codex 切换界面语言时不重建侧栏节点，组件可能保持旧语言，直到页面重载或 Codex 重开 | `src/widget.js` 中 `applyLocale()` 的调用点 | 由 §8 K1 确认 |
 | QA-15 | P3 | 研发自述“≥720 为 L”：演示页实测从 728px 开始（720、724 为 M），属于阈值加回差，不是缺陷 | 无头档位扫描 | 只是口径 |
-| QA-16 | P3 | 重置中的额度块标签仍是“距重置”，下面的值是“重置中” | 演示页 `scene=resetting` | 未修，归前端 |
+| QA-16 | P3 | 重置中的额度块标签仍是“距重置”，下面的值是“重置中” | 演示页 `scene=resetting` | **已修** `ae4f315`：重置中时不显示“距重置”标签，保留行高，布局不跳 |
 | QA-17 | P3 | P2-13(c) 残留：Spotlight 兜底只排除 `/Volumes`，仍可能选中下载目录里的副本；有多个候选时没有要求 `--app` | 读 `app.findApp` | 未修，低风险 |
-| QA-18 | P3 | `--purge` 判断旧克隆能否删除时不检查被忽略的文件（旧仓库只忽略 `node_modules/`、`.DS_Store`）。用户写在 `.git/info/exclude` 里的私有文件会被一起删除 | 读 `legacy.isDisposableClone` | 未修，建议加 `git status --ignored` 检查 |
-| QA-19 | P3 | 本机只有 Node 26，Node 22 / 24 只能由 CI 确认；仓库和 CI 都没有 shellcheck | — | 记录 |
+| QA-18 | P3 | `--purge` 判断旧克隆能否删除时不检查被忽略的文件（旧仓库只忽略 `node_modules/`、`.DS_Store`）。用户写在 `.git/info/exclude` 里的私有文件会被一起删除 | 读 `legacy.isDisposableClone` | **已修** `2bf53e6`：改用 `git status --ignored`，除 `node_modules/`、`.DS_Store` 外有任何被忽略的文件、或 git 命令失败，都保留目录；migration 中用真实临时仓库测 6 种情况 |
+| QA-19 | P3 | 本机只有 Node 26，Node 22 / 24 只能由 CI 确认；仓库和 CI 都没有 shellcheck | — | Node 22 / 24 已由 CI 确认（见 QA-20、§7）；shellcheck 仍未加 |
+| QA-20 | P2（CI 发现） | Node 22 上 `test/cdp.test.js` 有 5 个用例被取消：`CdpSession.send` 的超时计时器调用了 `unref()`，当进程里只剩这个计时器时，Node 22 会在调用结束前退出 | 首次推送后的 CI，Node 22 任务 | **已修** `f2d9862`：计时器不再 unref（回复到达或连接关闭时都会清除）。之后 CI 在 Node 22 / 24 上全部通过 |
+| QA-21 | P2（集成时发现） | `update` 用 `npm pack` 下载新版本时没有指定源，会走用户 `~/.npmrc` 配置的镜像或私有源，而版本号是从公共 npm 核对的 | 读 `src/update.js` | **已修** `97d455f`：`npm pack` 固定使用与版本检查相同的公共源（`REGISTRY_URL`），update 测试断言 |
 
 ## 7. 发布准入（TEST-PLAN §5 逐条）
 
 | 条款 | 结论 | 依据 |
 |---|---|---|
 | 1. P1 全部修复，或在 CHANGELOG/README 写明豁免理由和缓解措施（P1-2 至少有文档和提示） | **满足**（合并 `ops/v1.0` 后） | 代码：P1-1 至 P1-5 全部已修并有测试；P1-2 的提示已实现（卸载、后台退出、doctor）。文档：SECURITY.md 和 README 安全一节已写明调试端口威胁模型和缓解措施 |
-| 2. `npm test`（含新增各组用例）在 CI 矩阵上全部通过，CI-04 通过 | **待 CI** | 本地 Node 26.4 上 398/398 通过，`npm run check` 通过（敏感词扫描加载了 3 个私有词）。本分支未推送，没看到 Node 22/24 的 CI 结果 |
+| 2. `npm test`（含新增各组用例）在 CI 矩阵上全部通过，CI-04 通过 | **满足**（代码部分） | GitHub Actions macOS 上 Node 22 和 Node 24 全部通过（修复 QA-20 后）；本地 Node 26.4 上 418/418 通过，`npm run check` 通过。CI-04 的私有词要等仓库 Secret `SENSITIVE_WORDS` 设置后才在 CI 生效，此前 CI 只检查绝对路径 |
 | 3. 人工验收在两个 macOS 主版本上执行，4.1–4.9 全部通过（如支持 Intel 再加一台） | **未执行** | 按 §8 执行 |
 | 4. 卸载还原在“全新安装”和“从旧版升级”两种状态下各执行一次 | **未执行** | §8 H1、H5 |
-| 补充：PRD 阶段 1 退出条件“没有未关闭的 P0/P1、CI 全绿、3 位外部测试者安装成功” | **未满足** | P0/P1 已全部关闭；CI 未跑；外部测试者（“发给 AI 助手安装”）可以在 AGENTS.md 更新后开始，但 npm 包尚未发布，需改用 `npm pack` 生成的 tgz |
+| 补充：PRD 阶段 1 退出条件“没有未关闭的 P0/P1、CI 全绿、3 位外部测试者安装成功” | **未满足** | P0/P1 已全部关闭；CI 已全绿；外部测试者（“发给 AI 助手安装”）可以在 AGENTS.md 更新后开始，但 npm 包尚未发布，需改用 `npm pack` 生成的 tgz |
 | 补充：打 tag 的发布流程 | **版本检查通过** | `check-version.js --tag v1.0.0-rc.1` 通过；Release 草稿流程本身要等推送 tag 后由 CI 验证 |
 
 **结论：可以进入私有验收，不满足发布准入。**
 - 可以开始的部分：维护者用本分支的检出或 `npm pack` 生成的 tgz，在真机上按 §8 执行。没有已知的 P0/P1，所有自动化测试和仓库检查都通过。
-- 发布前必须完成：CI 矩阵（Node 22 / 24）通过；§8 在两个 macOS 主版本上通过；QA-09 修复或在文档中说明；QA-11、QA-12 由用户决定。
+- 发布前必须完成：§8 在两个 macOS 主版本上通过；QA-11、QA-12 由用户决定；设置仓库 Secret `SENSITIVE_WORDS`。（CI 矩阵和 QA-09 已于 2026-11-27 完成。）
 
 ## 8. 真机手工验收清单
 
