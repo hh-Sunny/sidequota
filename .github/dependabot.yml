@@ -1,0 +1,7 @@
+# No runtime dependencies: only the GitHub Actions used by the workflows are kept up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -2,21 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeSnapshot } from './normalize.js';
 
-// 监听会话目录：桌面端每次对话写入新记录时触发回调（防抖）
-export function watchSessions(dir, onChange, debounceMs = 2000) {
-  if (!fs.existsSync(dir)) return () => {};
-  let timer = null;
-  let watcher;
-  try {
-    watcher = fs.watch(dir, { recursive: true }, (_evt, file) => {
-      if (file && !String(file).endsWith('.jsonl')) return;
-      clearTimeout(timer);
-      timer = setTimeout(onChange, debounceMs);
-    });
-  } catch {
-    return () => {};
-  }
-  return () => { clearTimeout(timer); watcher.close(); };
+// Watches the sessions directory: fires (debounced) when the desktop app writes records.
+// If the directory does not exist yet (fresh Codex install), retries until it appears.
+export function watchSessions(dir, onChange, debounceMs = 2000, { retryMs = 60000, watch = (d, o, cb) => fs.watch(d, o, cb), exists = fs.existsSync } = {}) {
+  let timer = null, retry = null, watcher = null, closed = false;
+  const attach = () => {
+    if (closed) return;
+    if (!exists(dir)) { retry = setTimeout(attach, retryMs); retry.unref?.(); return; }
+    try {
+      watcher = watch(dir, { recursive: true }, (_evt, file) => {
+        if (file && !String(file).endsWith('.jsonl')) return;
+        clearTimeout(timer);
+        timer = setTimeout(onChange, debounceMs);
+      });
+      watcher.on?.('error', () => { try { watcher.close(); } catch {} watcher = null; retry = setTimeout(attach, retryMs); retry.unref?.(); });
+    } catch {
+      retry = setTimeout(attach, retryMs);
+      retry.unref?.();
+    }
+  };
+  attach();
+  return () => { closed = true; clearTimeout(timer); clearTimeout(retry); try { watcher?.close(); } catch {} };
 }
 
 function newestJsonl(dir, limit = 5) {
@@ -47,8 +53,9 @@ function findRateLimits(o) {
   return null;
 }
 
-// 备用数据源：只读最近会话文件末尾，提取最后一条额度快照（尾部字节可能包含对话，只在本机内存中扫描）
-// 返回 { snapshot, mtime } 或 null
+// Fallback source: reads only the tail of the newest session files and extracts the last
+// rate-limit snapshot (the tail may contain conversation text; scanned in memory only).
+// Returns { snapshot, mtime } or null.
 export function readLatestFromSessions(dir) {
   for (const { full: file, mtime } of newestJsonl(dir)) {
     let text;

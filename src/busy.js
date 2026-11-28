@@ -1,14 +1,15 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { t } from './i18n.js';
 
-// 判断 Codex 是否可能正在执行任务（启发式，两条满足其一即视为忙碌）：
-// 1. 最近 recentWriteSec 秒（默认 30）内有会话记录写入（模型正在回复或刚执行完步骤）
-// 2. Codex 内置的 codex 进程下有未知的活动命令（如构建、测试）。
-//    只排除可识别的 MCP 服务本身，不能按启动时间永久忽略早期开始的任务。
+// Is Codex possibly running a task? (heuristic; either condition means busy):
+// 1. A session log was written within recentWriteSec (default 30 s).
+// 2. An unknown command runs under Codex's bundled codex process (builds, tests, ...).
+//    Only recognisable MCP servers and user-configured ignored executables are excluded.
 
-function parseEtime(s) {
-  // macOS ps 的 etime 格式：[[dd-]hh:]mm:ss
+export function parseEtime(s) {
+  // macOS ps etime: [[dd-]hh:]mm:ss
   const m = String(s).trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
   if (!m) return null;
   return Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3]) * 60 + Number(m[4]);
@@ -27,13 +28,20 @@ export function listProcesses() {
 }
 
 function isKnownMcpService(command) {
-  // 只识别明确的官方服务入口；shell 包装器和未知服务均保守视为活动任务。
+  // Only explicit official server entry points; shell wrappers and unknown services stay busy.
   return /^(?:\S*\/)?npx\s+(?:(?:-y|--yes)\s+)?@modelcontextprotocol\/server-[\w-]+(?:\s|$)/.test(command)
     || /^(?:\S*\/)?node\s+\S*\/@modelcontextprotocol\/server-[\w-]+\/(?:dist|build)\/\S+\.js(?:\s|$)/.test(command);
 }
 
-export function runningCommands(appPath, procs = listProcesses()) {
+// Executable base name only (no arguments: they may contain secrets).
+export function executableName(command) {
+  const first = String(command).trim().split(/\s+/)[0] || '';
+  return path.basename(first).slice(0, 64);
+}
+
+export function runningCommands(appPath, procs = listProcesses(), { ignore = [] } = {}) {
   if (!procs) return null;
+  const ignored = new Set((ignore || []).map(String));
   const inApp = (p) => p.command.startsWith(appPath + '/');
   const roots = procs.filter((p) => inApp(p) && /\/codex(?:\s|$)/.test(p.command.slice(appPath.length)));
   const children = new Map();
@@ -51,6 +59,7 @@ export function runningCommands(appPath, procs = listProcesses()) {
       visited.add(p.pid);
       stack.push(...(children.get(p.pid) || []));
       if (inApp(p) || isKnownMcpService(p.command)) continue;
+      if (ignored.has(executableName(p.command))) continue;
       found.push(p);
     }
   }
@@ -75,33 +84,50 @@ function newestSessionWriteAgeSec(dir) {
   return newest ? (Date.now() - newest) / 1000 : Infinity;
 }
 
-// 返回 { busy, reason }
+// Returns { busy, reason, logReason, names }.
+// reason may show a shortened command (dialog only); logReason never contains arguments.
 export function codexBusy(app, cfg) {
   const b = cfg.busy || {};
   const writeAge = newestSessionWriteAgeSec(cfg.sessionsDir);
-  if (writeAge < (b.recentWriteSec ?? 30)) return { busy: true, reason: `${Math.round(writeAge)} 秒前有会话写入` };
-  const cmds = runningCommands(app.path);
-  if (!cmds) return { busy: true, reason: '无法确认进程状态，请手动确认任务已结束' };
-  if (cmds.length) return { busy: true, reason: `正在运行命令：${cmds[0].command.slice(0, 60)}` };
-  return { busy: false, reason: '' };
+  if (writeAge < (b.recentWriteSec ?? 30)) {
+    const reason = t('busy.recentWrite', { sec: Math.round(writeAge) });
+    return { busy: true, reason, logReason: `session written ${Math.round(writeAge)}s ago`, names: [] };
+  }
+  const cmds = runningCommands(app.path, listProcesses(), { ignore: b.ignoreCommands });
+  if (!cmds) return { busy: true, reason: t('busy.unknown'), logReason: 'process state unknown', names: [] };
+  if (cmds.length) {
+    const names = [...new Set(cmds.map((c) => executableName(c.command)))];
+    return {
+      busy: true,
+      reason: t('busy.command', { command: cmds[0].command.slice(0, 60) }),
+      logReason: `running: ${cmds.slice(0, 5).map((c) => `${executableName(c.command)}(${c.pid})`).join(', ')}`,
+      names,
+    };
+  }
+  return { busy: false, reason: '', logReason: '', names: [] };
 }
 
-const asStr = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '" & linefeed & "')}"`;
+export const asStr = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '" & linefeed & "')}"`;
 
-// 弹出最多三个按钮的对话框，返回被点击的按钮文字；取消或出错返回 null
-export function askDialog({ title, message, buttons, defaultButton, cancelButton }) {
-  const script = `display dialog ${asStr(message)} with title ${asStr(title)} buttons {${buttons.map(asStr).join(', ')}}`
-    + (defaultButton ? ` default button ${asStr(defaultButton)}` : '')
-    + (cancelButton ? ` cancel button ${asStr(cancelButton)}` : '')
+// Dialog with up to three buttons given as [{ key, label }]. Returns the KEY of the clicked
+// button (never compares translated text in callers); cancel / timeout / error return cancelKey.
+export function askDialog({ title, message, buttons, defaultKey, cancelKey, run = spawnSync }) {
+  const label = (key) => buttons.find((b) => b.key === key)?.label;
+  const script = `display dialog ${asStr(message)} with title ${asStr(title)} buttons {${buttons.map((b) => asStr(b.label)).join(', ')}}`
+    + (defaultKey ? ` default button ${asStr(label(defaultKey))}` : '')
+    + (cancelKey ? ` cancel button ${asStr(label(cancelKey))}` : '')
     + ' with icon caution giving up after 300';
-  // 先 activate，让对话框显示在最前面（组件程序在后台运行，否则对话框可能被 Codex 窗口挡住）
-  const r = spawnSync('/usr/bin/osascript', ['-e', 'activate', '-e', script], { encoding: 'utf8' });
-  if (r.status !== 0) return cancelButton || null;
-  if (/gave up:true/.test(r.stdout)) return cancelButton || null; // 5 分钟无人操作，按取消处理
-  const m = r.stdout.match(/button returned:([^,]*)/);
-  return m ? m[1].trim() : null;
+  // Activate first so the dialog is in front of Codex (this process runs in the background).
+  const r = run('/usr/bin/osascript', ['-e', 'activate', '-e', script], { encoding: 'utf8' });
+  if (r.status !== 0) return cancelKey || null;
+  if (/gave up:true/.test(r.stdout)) return cancelKey || null; // 5 minutes without an answer: cancel
+  const m = String(r.stdout).match(/button returned:(.*?)(?:, gave up:|$)/s);
+  if (!m) return null;
+  const clicked = m[1].trim();
+  const index = buttons.findIndex((b) => b.label === clicked);
+  return index >= 0 ? buttons[index].key : null;
 }
 
-export function notify(title, message) {
-  spawnSync('/usr/bin/osascript', ['-e', `display notification ${asStr(message)} with title ${asStr(title)}`]);
+export function notify(title, message, { run = spawnSync } = {}) {
+  run('/usr/bin/osascript', ['-e', `display notification ${asStr(message)} with title ${asStr(title)}`]);
 }

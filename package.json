@@ -1,28 +1,26 @@
 {
-  "name": "chatgpt-usage-visualizer",
-  "version": "0.6.0",
-  "description": "在 Codex 桌面端侧边栏显示 5 小时与每周额度的实时倒计时（非官方）",
+  "name": "sidequota",
+  "version": "1.0.0",
+  "description": "SideQuota for Codex: your Codex 5-hour and weekly limits, right in the sidebar's empty space (unofficial, macOS)",
   "type": "module",
   "bin": {
-    "chatgpt-usage": "bin/chatgpt-usage.js"
+    "sidequota": "bin/sidequota.js"
   },
   "files": [
-    "bin",
-    "src",
-    "config",
-    "docs",
-    "README.md",
+    "bin/",
+    "src/",
+    "config/",
+    "README*.md",
     "CHANGELOG.md",
-    "AGENTS.md",
-    "CLAUDE.md",
-    "install.sh",
-    "uninstall.sh",
+    "PRIVACY.md",
+    "SECURITY.md",
     "LICENSE"
   ],
   "scripts": {
-    "start": "node bin/chatgpt-usage.js start",
-    "doctor": "node bin/chatgpt-usage.js doctor",
-    "test": "node --test test/core.test.js test/safety.test.js test/widget.test.js test/cdp.test.js"
+    "start": "node bin/sidequota.js start",
+    "doctor": "node bin/sidequota.js doctor",
+    "test": "node --test \"test/*.test.js\"",
+    "check": "node scripts/check-syntax.js && node scripts/check-version.js && node scripts/check-pack.js && node scripts/scan-sensitive.js"
   },
   "engines": {
     "node": ">=22"
@@ -31,10 +29,25 @@
     "darwin"
   ],
   "license": "MIT",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hh-Sunny/sidequota.git"
+  },
+  "homepage": "https://github.com/hh-Sunny/sidequota#readme",
+  "bugs": {
+    "url": "https://github.com/hh-Sunny/sidequota/issues"
+  },
   "keywords": [
     "codex",
+    "macos",
+    "quota",
     "usage",
     "rate-limit",
-    "countdown"
+    "sidebar",
+    "electron"
   ]
 }

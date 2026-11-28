@@ -11,6 +11,7 @@ function mockNetwork(t, targets = [target()]) {
   const requests = [];
   const sockets = [];
   const messages = [];
+  const instances = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests.push({ url, options });
     return { ok: true, json: async () => targets };
@@ -19,6 +20,7 @@ function mockNetwork(t, targets = [target()]) {
     constructor(url) {
       super();
       sockets.push(url);
+      instances.push(this);
       queueMicrotask(() => this.dispatchEvent(new Event('open')));
     }
     send(data) {
@@ -36,7 +38,7 @@ function mockNetwork(t, targets = [target()]) {
     filter: { urlPrefix: 'app://desktop/', excludeUrlIncludes: [] },
     widgetSource: 'void 0', getPayload: () => ({}), log: () => {},
   });
-  return { requests, sockets, messages, injector };
+  return { requests, sockets, messages, instances, injector };
 }
 
 for (const endpoint of [
@@ -142,4 +144,103 @@ test('discovery failures never create a connection', async (t) => {
   assert.equal(await isPortOpen(port), false);
   assert.equal(await injector.scan(), 0);
   assert.deepEqual(sockets, []);
+});
+
+
+test('statistics and quota bindings request separate refreshes without consuming page-supplied arguments', async (t) => {
+  const { injector, messages, instances } = mockNetwork(t);
+  let quota = 0, insights = 0;
+  injector.onRefresh = () => quota++;
+  injector.onInsights = () => insights++;
+  assert.equal(await injector.scan(), 1);
+  assert.deepEqual(messages.filter(m => m.method === 'Runtime.addBinding').map(m => m.params.name), ['__sidequotaRefresh', '__sidequotaInsights']);
+  const emit = (name) => instances[0].dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ method: 'Runtime.bindingCalled', params: { name, payload: 'untrusted-page-text' } }) }));
+  emit('__sidequotaInsights');
+  assert.equal(insights, 1);
+  assert.equal(quota, 0);
+  emit('__sidequotaRefresh');
+  assert.equal(insights, 1);
+  assert.equal(quota, 1);
+  emit('unrelatedBinding');
+  assert.equal(insights, 1);
+  assert.equal(quota, 1);
+  await injector.removeAll();
+});
+
+// ---- P2-4 / P2-8 / P2-10 / migration (REG-10, REG-14, REG-15, MIG-06, MIG-10) ----
+import { CdpSession } from '../src/cdp.js';
+import { LEGACY_PAGE_CLEANUP } from '../src/legacy.js';
+import { MARK } from '../src/log.js';
+
+test('REG-10: a CDP call to a frozen renderer times out instead of piling up', async () => {
+  const ws = new EventTarget();
+  ws.send = () => {};
+  ws.close = () => ws.dispatchEvent(new Event('close'));
+  const s = new CdpSession(ws, { timeoutMs: 20 });
+  const t0 = Date.now();
+  await assert.rejects(s.send('Runtime.evaluate', {}), /timed out/);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(s.pending.size, 0);
+  const late = s.send('Runtime.evaluate', {}, 5000);
+  s.close();
+  await assert.rejects(late, /closed/, 'closing rejects what is still pending');
+  await assert.rejects(s.send('Page.enable'), /closed/);
+});
+
+test('REG-10: overlapping scans create one session per window; a replaced session closing keeps the new one', async (t) => {
+  const { injector, sockets, instances } = mockNetwork(t);
+  await Promise.all([injector.scan(), injector.scan(), injector.scan()]);
+  assert.equal(sockets.length, 1);
+  assert.equal(injector.sessions.size, 1);
+  const replacement = { close() {}, evaluate: async () => null };
+  injector.sessions.set('window', replacement);
+  instances[0].close();
+  assert.strictEqual(injector.sessions.get('window'), replacement);
+});
+
+test('MIG-06 / MIG-10: the old widget is destroyed before ours is evaluated; only the new bindings exist', async (t) => {
+  const { injector, messages } = mockNetwork(t);
+  injector.widgetSource = 'void "widget"';
+  await injector.scan();
+  const evaluated = messages.filter((m) => m.method === 'Runtime.evaluate').map((m) => m.params.expression);
+  const cleanup = evaluated.indexOf(LEGACY_PAGE_CLEANUP);
+  const widget = evaluated.indexOf('void "widget"');
+  assert.ok(cleanup >= 0 && widget > cleanup, 'legacy cleanup runs first');
+  assert.ok(messages.some((m) => m.method === 'Page.addScriptToEvaluateOnNewDocument' && m.params.source === 'void "widget"'));
+  assert.ok(evaluated.some((e) => e.startsWith('window.__sidequota && window.__sidequota.update(')));
+  assert.equal(messages.some((m) => JSON.stringify(m).includes('__codexUsage')
+    && !(m.method === 'Runtime.evaluate' && m.params.expression === LEGACY_PAGE_CLEANUP)), false);
+});
+
+test('REG-14: binding calls from isolated worlds or other frames are ignored; the page argument is never read', async (t) => {
+  const { injector, instances } = mockNetwork(t);
+  let quota = 0;
+  injector.onRefresh = () => quota++;
+  await injector.scan();
+  const emit = (method, params) => instances[0].dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ method, params }) }));
+  emit('Runtime.executionContextCreated', { context: { id: 5, auxData: { isDefault: false, frameId: 'main' } } });
+  emit('Runtime.executionContextCreated', { context: { id: 6, auxData: { isDefault: true, frameId: 'main' } } });
+  emit('Runtime.bindingCalled', { name: '__sidequotaRefresh', executionContextId: 5, payload: 'x' });
+  assert.equal(quota, 0, 'isolated world');
+  emit('Runtime.bindingCalled', { name: '__sidequotaRefresh', executionContextId: 6, payload: 'x' });
+  assert.equal(quota, 1);
+  emit('Runtime.executionContextsCleared', {});
+  emit('Runtime.bindingCalled', { name: '__sidequotaRefresh', executionContextId: 5 });
+  assert.equal(quota, 2, 'unknown contexts stay allowed (the binding only requests a refresh)');
+  await injector.removeAll();
+});
+
+test('REG-15 / REG-16: logs name the window by id only, and a failing window is logged once until it recovers', async (t) => {
+  const { injector } = mockNetwork(t, [{ ...target(), title: 'Secret conversation title' }]);
+  const logs = [];
+  injector.log = (await import('../src/log.js')).withOnce((m) => logs.push(m));
+  const realConnect = injector.connect;
+  injector.connect = async () => { throw new Error('refused'); };
+  for (let i = 0; i < 10; i++) await injector.scan();
+  assert.deepEqual(logs, [`${MARK.injectFailed} target=window: refused`]);
+  injector.connect = realConnect;
+  await injector.scan();
+  assert.deepEqual(logs.slice(1), [`${MARK.injected} target=window`]);
+  assert.equal(logs.join('\n').includes('Secret'), false);
+  await injector.removeAll();
 });

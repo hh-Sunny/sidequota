@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability / 安全漏洞
+    url: https://github.com/hh-Sunny/sidequota/security/advisories/new
+    about: Report security problems privately here, never in a public issue. / 安全问题请在这里私下报告，不要开公开 Issue。
+  - name: FAQ and log markers / 常见问题与日志标记
+    url: https://github.com/hh-Sunny/sidequota#faq
+    about: Most problems can be solved with the FAQ and the [sidequota] log markers. / 多数问题可以对照常见问题和 [sidequota] 日志标记解决。

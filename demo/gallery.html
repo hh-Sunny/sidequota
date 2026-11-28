@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SideQuota style preview</title>
+<!-- 演示页"四种图标样式"画廊里的单个预览：一条模拟图标栏 + 真实组件，参数 ?style=&lang=&theme= -->
+<style>
+  :root { --rail:#f0f2f5; --hair:#e2e4e9; --navsoft:#9a9cae; color-scheme: light; }
+  body.dark { --rail:#18191b; --hair:#2c2e32; --navsoft:#6e7080; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { color: #23292a; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  body.dark { color: #e8e9eb; }
+  nav { display: flex; flex-direction: column; align-items: center; width: 52px; height: 100%; margin: 0 auto; background: var(--rail); border: 1px solid var(--hair); border-radius: 10px; overflow: hidden; }
+  .spacer { flex: 1 1 auto; width: 100%; min-height: 0; }
+  .bottom { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 4px 0 12px; flex-shrink: 0; }
+  .ubtn { width: 24px; height: 24px; border-radius: 50%; border: 1.6px solid var(--navsoft); background: transparent; padding: 0; }
+  .avatar { width: 24px; height: 24px; border-radius: 50%; background: #b0753f; }
+</style>
+</head>
+<body>
+<nav><div class="spacer"></div><div class="bottom"><button type="button" class="ubtn" tabindex="-1"></button><span class="avatar"></span></div></nav>
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var style = ['ring', 'hourglass', 'coffee', 'battery'].indexOf(q.get('style')) >= 0 ? q.get('style') : 'ring';
+    var lang = q.get('lang') === 'en' ? 'en' : 'zh-CN';
+    document.documentElement.lang = lang;
+    document.body.classList.toggle('dark', q.get('theme') === 'dark');
+    document.querySelector('.ubtn').setAttribute('aria-label', lang === 'en' ? 'Usage' : '用量');
+    // 预览不能读写演示页（同源）里的偏好，否则所有预览都会变成用户刚选的样式
+    var mem = {};
+    var memory = { getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; }, setItem: function (k, v) { mem[k] = String(v); }, removeItem: function (k) { delete mem[k]; } };
+    try { Object.defineProperty(window, 'localStorage', { configurable: true, value: memory }); } catch (e) {}
+    window.__sidequotaConfig = { style: style, timeDisplay: 'countdown', today: false, locale: lang, version: 'demo', staleAfterSec: 600, thresholds: { warnRemainingPercent: 25, dangerRemainingPercent: 10 } };
+  })();
+</script>
+<script src="../src/widgetStrings.js"></script>
+<script src="../src/insightsView.js"></script>
+<script src="../src/widget.js"></script>
+<script>
+  (function () {
+    var s = Date.now() / 1000;
+    // 与设计稿第 4 节一致：5 小时充足、每周处于告急
+    var data = { windows: [
+      { label: '5 小时', usedPercent: 28, windowMinutes: 300, resetsAt: s + 2 * 3600 + 10 * 60 },
+      { label: '每周', usedPercent: 78, windowMinutes: 10080, resetsAt: s + 28 * 3600 + 11 * 60 },
+    ], source: 'app-server', error: null, insights: null };
+    function push() { data.syncedAt = Date.now() - 5000; if (window.__sidequota) window.__sidequota.update(data); }
+    push();
+    setInterval(push, 30000);
+  })();
+</script>
+</body>
+</html>

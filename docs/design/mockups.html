@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} v1.0 效果图</title>
+<style>
+  /* ───── 页面外框 ───── */
+  :root { --page:#e7e9ed; --ink:#1f2328; --ink2:#5b6068; --rule:#d5d8de; }
+  @media (prefers-color-scheme: dark) { :root { --page:#121315; --ink:#e8e9eb; --ink2:#9a9ea6; --rule:#2a2c30; } }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--page); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Noto Sans CJK SC",sans-serif; -webkit-font-smoothing:antialiased; }
+  .page { max-width:1320px; margin:0 auto; padding:28px 24px 80px; }
+  .top h1 { font-size:22px; letter-spacing:.2px; }
+  .top p { color:var(--ink2); font-size:13px; margin-top:6px; line-height:1.6; max-width:900px; }
+  .toc { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:12px; font-size:12.5px; }
+  .toc a { color:var(--ink2); text-decoration:none; border-bottom:1px dashed var(--rule); }
+  .sec { margin-top:44px; padding-top:20px; border-top:1px solid var(--rule); }
+  .sec h2 { font-size:17px; }
+  .sec h3 { font-size:13.5px; margin:22px 0 10px; color:var(--ink); }
+  .lead { color:var(--ink2); font-size:12.5px; line-height:1.65; margin-top:6px; max-width:980px; }
+  .row { display:flex; flex-wrap:wrap; gap:22px; align-items:flex-end; margin-top:16px; }
+  .row.top-align { align-items:flex-start; }
+  figure { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  figcaption { font-size:11.5px; color:var(--ink2); text-align:center; line-height:1.45; max-width:170px; }
+  figcaption b { display:block; color:var(--ink); font-size:12px; font-weight:600; }
+  .wide figcaption { max-width:320px; }
+  .themelabel { font-size:11px; color:var(--ink2); writing-mode:vertical-rl; letter-spacing:2px; align-self:center; }
+
+  /* ───── 主题 token（Codex 外观示意 + 组件 token，见 DESIGN.md §7.1） ───── */
+  .t-light { --win:#f7f8fa; --rail:#f0f2f5; --nav:#4d4f68; --navsoft:#9a9cae; --hair:#e2e4e9; --ph:#e2e5ea; --ph2:#d6d9df; --side:#f3f4f7; --navon:#e3e5ea;
+    --fg:#2f3432; --muted:#5f6663; --track:#dde2df; --ok:#5e7f6b; --ok-text:#4a6a57; --warn:#a8731f; --warn-text:#8f6116; --danger:#c0533f; --danger-text:#b0442f; --stale:#878d8a;
+    --line:#e3e6e4; --card:#ffffff; --cardborder:#e6e8e7; --btnhover:rgba(0,0,0,.05); --chip:#f1f3f2; --focus:#3d6b52; --shadow:0 8px 28px rgba(0,0,0,.14);
+    --bolt:#EF9F27; --sand:#4A98E6; --sand2:#2A74C6; --wood1:#D7A56F; --wood2:#97683B; --glass:rgba(120,160,200,.10); --glassline:#9CAAB8; color:var(--fg); }
+  .t-dark { --win:#1e1f22; --rail:#18191b; --nav:#b4b6c2; --navsoft:#6e7080; --hair:#2c2e32; --ph:#2a2c30; --ph2:#34373c; --side:#1b1c1f; --navon:#2a2c31;
+    --fg:#e6e9e7; --muted:#9aa29e; --track:#3a3f3d; --ok:#86b097; --ok-text:#86b097; --warn:#d9a65a; --warn-text:#e2b36b; --danger:#e07d6a; --danger-text:#ef8a76; --stale:#6c7370;
+    --line:#3a3f3d; --card:#232625; --cardborder:#363a38; --btnhover:rgba(255,255,255,.06); --chip:#2e3230; --focus:#86b097; --shadow:0 8px 28px rgba(0,0,0,.45);
+    --bolt:#FAC775; --sand:#8CC2F2; --sand2:#5A9BDA; --wood1:#C9965F; --wood2:#86592F; --glass:rgba(160,190,225,.10); --glassline:#6F7C89; color:var(--fg); }
+
+  /* ───── 模拟 Codex 窗口 ───── */
+  .cx { position:relative; display:flex; background:var(--win); border:1px solid var(--hair); border-radius:12px; overflow:hidden; box-shadow:0 18px 44px rgba(0,0,0,.14); }
+  .cx-rail { position:relative; flex-shrink:0; display:flex; flex-direction:column; align-items:center; background:var(--rail); border-right:1px solid var(--hair); }
+  .lights { display:flex; gap:6px; padding:14px 0 10px; }
+  .lights i { width:9px; height:9px; border-radius:50%; display:block; background:var(--ph2); }
+  .lights i:nth-child(1){ background:#ff5f57; } .lights i:nth-child(2){ background:#febc2e; } .lights i:nth-child(3){ background:#28c840; }
+  .nav { display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .nav .ni { width:32px; height:30px; display:grid; place-items:center; border-radius:8px; color:var(--nav); }
+  .nav .ni.on { background:var(--navon); }
+  .nav .ni svg { width:18px; height:18px; }
+  .nav .nsep { width:22px; height:1px; background:var(--hair); margin:4px 0; }
+  .spacer { flex:1; width:100%; min-height:0; }
+  .freebox { width:100%; display:flex; flex-direction:column; justify-content:flex-end; }
+  .freebox.hatch { background:repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--nav) 8%, transparent) 6px 7px); }
+  .w { position:relative; }
+  .mk { position:absolute; left:calc(100% + 9px); top:0; font-size:11px; font-style:normal; font-weight:700; color:var(--ok-text); white-space:nowrap; }
+  .mk.r { top:24px; }
+  .dock > .mk { top:auto; bottom:2px; left:calc(100% + 6px); }
+  .spacer.hatch { background:repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--nav) 7%, transparent) 6px 7px); }
+  .bottom { display:flex; flex-direction:column; align-items:center; gap:12px; padding:6px 0 14px; }
+  .ubtn { width:26px; height:26px; border-radius:50%; border:1.6px solid var(--navsoft); display:grid; place-items:center; color:var(--navsoft); }
+  .ubtn svg { width:14px; height:14px; }
+  .avatar { width:26px; height:26px; border-radius:50%; background:#b0753f; color:#fff; font-size:10px; font-weight:600; display:grid; place-items:center; }
+  .cx-main { flex:1; min-width:0; position:relative; padding:18px 22px; }
+  .bar { height:9px; border-radius:5px; background:var(--ph); margin:9px 0; }
+  .bubble { margin-left:auto; width:46%; height:30px; border-radius:15px; background:var(--ph); margin-top:18px; }
+  .composer { position:absolute; left:18px; right:18px; bottom:16px; height:70px; border:1px solid var(--hair); border-radius:14px; background:var(--win); }
+  .crop { border-radius:12px 12px 10px 10px; border:1px solid var(--hair); overflow:hidden; -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 46px); mask-image:linear-gradient(to bottom, transparent 0, #000 46px); }
+  .crop .nav { padding-top:8px; }
+
+  /* ───── 组件：窄栏看板 ───── */
+  .dock { position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; padding:6px 0 8px; width:100%; }
+  .dock.s { gap:8px; }
+  .dock.dim > .w { opacity:.55; }
+  .w { display:flex; flex-direction:column; align-items:center; gap:2px; width:calc(100% - 6px); padding:3px 0; border-radius:8px; }
+  .w.hover { background:var(--btnhover); }
+  .w.focus { box-shadow:0 0 0 2px var(--focus); }
+  .lbl { font-size:11px; line-height:14px; color:var(--muted); white-space:nowrap; }
+  .dock.s .lbl { font-size:10px; line-height:12px; }
+  .cd { font-size:10px; line-height:13.5px; letter-spacing:-.2px; font-variant-numeric:tabular-nums; white-space:pre; text-align:center; color:var(--fg); }
+  .cd.bold { font-weight:700; }
+  .ring { position:relative; flex-shrink:0; }
+  .ring svg { display:block; overflow:visible; }
+  .ring .pct { position:absolute; inset:0; display:grid; place-items:center; font-weight:500; font-variant-numeric:tabular-nums; color:var(--fg); }
+  .pct2 { font-size:10.5px; line-height:13px; font-weight:500; font-variant-numeric:tabular-nums; color:var(--fg); }
+  .ico { display:flex; justify-content:center; }
+  .ico svg { overflow:visible; display:block; }
+  .t-warn { color:var(--warn-text) !important; font-weight:600 !important; }
+  .t-danger { color:var(--danger-text) !important; font-weight:600 !important; }
+  .t-muted { color:var(--muted) !important; }
+  .sep { width:70%; height:1px; background:var(--line); }
+  .sdot { position:absolute; top:3px; right:5px; width:6px; height:6px; border-radius:50%; }
+  .sdot.warn { background:var(--warn); } .sdot.danger { background:var(--danger); } .sdot.stale { border:1.5px solid var(--stale); }
+  .stopline { font-size:10px; line-height:13px; font-weight:600; color:var(--danger-text); }
+  .tv { font-size:11px; line-height:14px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--fg); }
+  .skel { width:24px; height:6px; border-radius:3px; background:var(--track); }
+  .breath { animation:breath 1.6s ease-in-out infinite; }
+  @keyframes breath { 50% { opacity:.45; } }
+  .spin { transform-box:view-box; transform-origin:18px 18px; animation:spin 1.2s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .pip { width:20px; height:4px; border-radius:2px; margin:4px 0; }
+  .pip.warn { background:var(--warn); } .pip.danger { background:var(--danger); }
+  @media (prefers-reduced-motion: reduce) { .breath, .spin { animation:none; } }
+
+  /* ───── 组件：展开侧栏 ───── */
+  .side { display:flex; flex-direction:column; background:var(--side); border-right:1px solid var(--hair); }
+  .side .lights { padding:14px 14px 12px; }
+  .act { display:flex; align-items:center; gap:9px; padding:7px 14px; font-size:13px; color:var(--fg); }
+  .act svg { width:16px; height:16px; color:var(--nav); }
+  .shd { font-size:11.5px; color:var(--muted); padding:14px 14px 6px; }
+  .li { font-size:13px; padding:7px 14px; margin:0 6px; border-radius:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--fg); }
+  .li.on { background:var(--navon); }
+  .list { flex:1; min-height:0; overflow:hidden; }
+  .foot { display:flex; align-items:center; gap:9px; padding:10px 14px 14px; font-size:12.5px; color:var(--fg); }
+  .foot .avatar { width:24px; height:24px; }
+  .foot .grow { flex:1; }
+  .xdock { margin:4px 8px 2px; padding:8px 10px; border-radius:10px; border-top:1px solid var(--line); border-top-left-radius:0; border-top-right-radius:0; }
+  .xdock.hover { background:var(--btnhover); }
+  .xrow { display:flex; align-items:center; gap:6px; font-size:12px; line-height:18px; white-space:nowrap; }
+  .xrow .xn { flex:1; min-width:0; color:var(--fg); overflow:hidden; text-overflow:ellipsis; }
+  .xrow .xp { font-weight:600; font-variant-numeric:tabular-nums; color:var(--fg); }
+  .xrow .xt { font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .xrow.c { line-height:24px; }
+  .xrow.c .xt { min-width:42px; text-align:right; }
+  .xi { width:16px; display:flex; justify-content:center; flex-shrink:0; }
+  .xbar { position:relative; height:4px; border-radius:2px; background:var(--track); margin:5px 0 10px 22px; }
+  .xbar i { position:absolute; left:0; top:0; bottom:0; border-radius:2px; }
+  .xbar s { position:absolute; top:-2px; width:2px; height:8px; border-radius:1px; background:var(--fg); opacity:.55; }
+  .b-ok { background:var(--ok); } .b-warn { background:var(--warn); } .b-danger { background:var(--danger); } .b-stale { background:var(--stale); }
+  .xtoday { display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--muted); padding-left:22px; }
+  .xtoday b { color:var(--fg); font-weight:600; }
+  .xmin { display:flex; gap:6px; }
+  .xmin .chip { flex:1; display:flex; align-items:center; justify-content:center; gap:5px; font-size:11.5px; color:var(--muted); padding:3px 0; border-radius:7px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .xmin .chip b { color:var(--fg); font-weight:600; }
+  .xstat { font-size:11px; display:flex; align-items:center; gap:5px; margin-bottom:4px; }
+  .xstat i { width:6px; height:6px; border-radius:50%; display:inline-block; }
+
+  /* ───── 组件：详情卡片 ───── */
+  .card { width:260px; background:var(--card); border:1px solid var(--cardborder); border-radius:14px; padding:10px 12px 12px; box-shadow:var(--shadow); color:var(--fg); font-size:12px; }
+  .card.abs { position:absolute; z-index:3; }
+  .chd { display:flex; align-items:center; gap:4px; margin-bottom:10px; }
+  .seg { flex:1; display:flex; gap:4px; padding:3px; background:var(--chip); border-radius:9px; }
+  .seg span { flex:1; text-align:center; font-size:12px; padding:5px 0; border-radius:6px; color:var(--muted); white-space:nowrap; }
+  .seg span.on { background:var(--card); color:var(--fg); box-shadow:0 1px 4px rgba(0,0,0,.08); font-weight:500; }
+  .seg.sm span { font-size:11px; padding:4px 0; }
+  .ib { width:26px; height:26px; display:grid; place-items:center; border-radius:7px; color:var(--muted); font-size:15px; flex-shrink:0; }
+  .ib svg { width:15px; height:15px; }
+  .ib.focus { box-shadow:0 0 0 2px var(--focus); }
+  .blk + .blk { margin-top:12px; }
+  .btop { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; }
+  .big { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.15; }
+  .big small { font-size:11px; font-weight:400; color:var(--muted); margin-left:3px; }
+  .cbar { position:relative; height:6px; border-radius:3px; background:var(--track); margin:7px 0 7px; }
+  .cbar i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; }
+  .cbar s { position:absolute; top:-2px; width:2px; height:10px; border-radius:1px; background:var(--fg); opacity:.5; }
+  .crow { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:2px; font-variant-numeric:tabular-nums; }
+  .crow b { color:var(--fg); font-weight:500; }
+  .pace { font-size:11px; color:var(--muted); margin-top:4px; }
+  .pace.hot { color:var(--warn-text); }
+  .cft { display:flex; align-items:center; gap:7px; border-top:1px solid var(--line); padding-top:9px; margin-top:12px; font-size:11px; color:var(--muted); }
+  .cft .d { width:6px; height:6px; border-radius:50%; background:var(--ok); flex-shrink:0; }
+  .cft .d.warn { background:var(--warn); } .cft .d.danger { background:var(--danger); }
+  .cft .grow { flex:1; line-height:1.4; }
+  .cft .ib { width:24px; height:24px; border:1px solid var(--cardborder); }
+  .sum { display:flex; align-items:baseline; gap:6px; margin:8px 0 1px; }
+  .sum strong { font-size:26px; font-weight:650; font-variant-numeric:tabular-nums; line-height:1.15; }
+  .sum span, .sub { font-size:11px; color:var(--muted); }
+  .chart { display:flex; align-items:flex-end; gap:4px; height:42px; margin:10px 0 3px; }
+  .chart i { flex:1; background:var(--ok); border-radius:2px 2px 0 0; opacity:.55; }
+  .chart i.today { opacity:1; }
+  .cap { display:flex; justify-content:space-between; font-size:10px; color:var(--muted); margin-bottom:10px; }
+  .mt { display:flex; justify-content:space-between; font-size:10.5px; color:var(--muted); margin:2px 0 2px; }
+  .mrow { padding:4px 0; }
+  .mrow .h { display:flex; justify-content:space-between; font-size:11.5px; }
+  .mrow .h b { font-weight:600; font-variant-numeric:tabular-nums; }
+  .mrow .tk { height:3px; border-radius:2px; background:var(--track); margin-top:3px; overflow:hidden; }
+  .mrow .tk i { display:block; height:100%; background:var(--ok); }
+  .rest { display:flex; justify-content:space-between; font-size:10.5px; color:var(--muted); margin-top:4px; }
+  .rest b { color:var(--fg); font-weight:600; }
+  .months { display:grid; grid-auto-flow:column; grid-auto-columns:8px; gap:2px; font-size:10px; color:var(--muted); height:13px; margin-top:8px; }
+  .months span { white-space:nowrap; }
+  .heat { display:grid; grid-template-rows:repeat(7,8px); grid-auto-flow:column; grid-auto-columns:8px; gap:2px; margin:3px 0 4px; }
+  .cell { width:8px; height:8px; border-radius:2px; background:var(--track); }
+  .cell.l1 { background:color-mix(in srgb, var(--ok) 25%, var(--card)); } .cell.l2 { background:color-mix(in srgb, var(--ok) 45%, var(--card)); }
+  .cell.l3 { background:color-mix(in srgb, var(--ok) 70%, var(--card)); } .cell.l4 { background:var(--ok); }
+  .cell.u { background:repeating-linear-gradient(135deg, var(--card) 0 2px, var(--track) 2px 4px); outline:1px solid var(--line); outline-offset:-1px; }
+  .cell.x { visibility:hidden; }
+  .legend { display:flex; justify-content:space-between; align-items:center; font-size:10px; color:var(--muted); margin-bottom:8px; }
+  .legend span.sw { display:inline-flex; gap:2px; align-items:center; }
+  .legend .cell { width:7px; height:7px; }
+  .sett { display:flex; flex-direction:column; gap:12px; }
+  .sett .k { font-size:11px; color:var(--muted); margin-bottom:5px; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
+  .tile { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 0 5px; border:1px solid var(--cardborder); border-radius:8px; font-size:10.5px; color:var(--fg); }
+  .tile.on { border-color:var(--ok); color:var(--ok-text); box-shadow:inset 0 0 0 1px var(--ok); }
+  .tile svg { height:22px; width:auto; overflow:visible; }
+  .sw2 { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; }
+  .sw2 small { display:block; font-size:10.5px; color:var(--muted); margin-top:2px; line-height:1.35; }
+  .tog { width:30px; height:18px; border-radius:9px; background:var(--ok); position:relative; flex-shrink:0; }
+  .tog::after { content:""; position:absolute; right:2px; top:2px; width:14px; height:14px; border-radius:50%; background:#fff; }
+  .about { font-size:10.5px; color:var(--muted); border-top:1px solid var(--line); padding-top:9px; }
+  .tip { position:absolute; z-index:4; background:var(--card); color:var(--fg); border:1px solid var(--cardborder); box-shadow:var(--shadow); font-size:11px; padding:5px 8px; border-radius:7px; white-space:nowrap; }
+
+  /* ───── 演示页线框 ───── */
+  .demo { width:1100px; max-width:100%; border-radius:14px; overflow:hidden; border:1px solid var(--hair); background:#f6f7f8; color:#23292a; box-shadow:0 18px 44px rgba(0,0,0,.12); }
+  .demo .bar0 { display:flex; align-items:center; gap:14px; padding:12px 22px; border-bottom:1px solid #e3e5e8; font-size:13px; }
+  .demo .bar0 b { font-size:15px; }
+  .demo .bar0 .sp { flex:1; }
+  .demo .pill { border:1px solid #d9dce0; border-radius:999px; padding:3px 4px; display:inline-flex; gap:2px; font-size:11.5px; }
+  .demo .pill span { padding:2px 9px; border-radius:999px; color:#5b6068; }
+  .demo .pill span.on { background:#23292a; color:#fff; }
+  .demo .hero { display:grid; grid-template-columns:1fr 520px; gap:30px; padding:34px 34px 18px; align-items:center; }
+  .demo h1 { font-size:34px; line-height:1.22; letter-spacing:-.3px; }
+  .demo .hero p { font-size:14.5px; color:#555c63; line-height:1.7; margin-top:14px; }
+  .demo .cta { display:flex; gap:10px; margin-top:20px; }
+  .demo .btn { font-size:13px; padding:9px 16px; border-radius:9px; border:1px solid #cfd3d8; }
+  .demo .btn.pri { background:#3d6b52; border-color:#3d6b52; color:#fff; }
+  .demo .fine { font-size:11.5px; color:#7a8087; margin-top:12px; }
+  .demo .ctrl { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; padding:14px 34px 26px; font-size:12px; color:#5b6068; }
+  .demo .ctrl .grp { display:flex; align-items:center; gap:6px; }
+  .demo .chipx { border:1px solid #d9dce0; border-radius:7px; padding:3px 9px; background:#fff; color:#23292a; }
+  .demo .chipx.on { border-color:#3d6b52; color:#3d6b52; }
+  .demo input[type=range] { width:140px; accent-color:#3d6b52; }
+  .demo .badge { position:absolute; right:10px; top:10px; z-index:5; font-size:10.5px; border:1px solid #3d6b52; color:#3d6b52; border-radius:999px; padding:2px 8px; background:#fff; }
+  .demo .note3 { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding:0 34px 30px; }
+  .demo .note3 div { background:#fff; border:1px solid #e3e5e8; border-radius:12px; padding:14px; font-size:12.5px; color:#555c63; line-height:1.55; }
+  .demo .note3 b { display:block; color:#23292a; font-size:13.5px; margin-bottom:4px; }
+
+  /* ───── 启动器 ───── */
+  .appicon { position:relative; border-radius:22.5%; background:linear-gradient(160deg,#5b6170,#262a33); display:grid; place-items:center; color:#fff; box-shadow:0 2px 6px rgba(0,0,0,.25); }
+  .appicon .g { font-weight:700; font-family:ui-monospace,Menlo,monospace; opacity:.9; }
+  .appicon .bdg { position:absolute; border-radius:50%; background:#3d6b52; box-shadow:0 0 0 calc(var(--s) * .06) #fff; display:grid; place-items:center; }
+  .spot { width:360px; background:rgba(250,250,252,.92); border:1px solid #d9dce0; border-radius:12px; padding:8px; color:#1f2328; box-shadow:0 18px 44px rgba(0,0,0,.18); font-size:13px; }
+  .spot .q { padding:8px 10px 10px; font-size:17px; border-bottom:1px solid #e3e5e8; margin-bottom:6px; }
+  .spot .r { display:flex; align-items:center; gap:10px; padding:6px 10px; border-radius:7px; }
+  .spot .r.on { background:#3d6b52; color:#fff; }
+  .spot .r small { margin-left:auto; opacity:.7; font-size:11.5px; }
+  .dockbar { display:flex; align-items:flex-end; gap:12px; padding:10px 16px; background:rgba(235,236,240,.85); border:1px solid #d9dce0; border-radius:18px; position:relative; }
+  .dockbar .lab { position:absolute; left:50%; transform:translateX(-50%); top:-34px; background:rgba(40,42,48,.92); color:#fff; font-size:12px; padding:4px 10px; border-radius:6px; white-space:nowrap; }
+  .gen { width:48px; height:48px; border-radius:22.5%; background:linear-gradient(160deg,#c9cdd4,#9aa0a9); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1>{{NAME}} v1.0 · 侧栏额度看板效果图</h1>
+    <p>静态效果图，配合 <code>DESIGN.md</code> 阅读。所有数字均为示意，Codex 外观为简化模拟（导航图标为通用占位，不使用任何第三方 logo）。尺寸为 1:1 CSS 像素；各色值即 v1.0 token。</p>
+    <nav class="toc">
+      <a href="#hero">1 核心方案</a><a href="#tiers">2 高度降级</a><a href="#states">3 全部状态</a><a href="#styles">4 四种样式</a>
+      <a href="#expanded">5 展开侧栏</a><a href="#card">6 详情卡片</a><a href="#en">7 英文 / 悬停 / 焦点</a><a href="#demo">8 演示页首屏</a><a href="#launcher">9 启动器图标</a>
+    </nav>
+  </header>
+
+  <section class="sec" id="hero">
+    <h2>1 · 核心方案：图标栏空白变成额度看板（窄图标栏 · L 档）</h2>
+    <p class="lead">组件贴着原生"用量"按钮自下而上排布，空间充足时依次显示：5 小时额度、每周额度、今日 Token 与近 7 日迷你柱。圆环上的细刻度是"节奏标记"：填充越过刻度说明有余量。左边是浅色、静止状态；右边是深色、悬停 5 小时块并打开详情卡片。</p>
+    <div class="row top-align" id="m-hero"></div>
+  </section>
+
+  <section class="sec" id="tiers">
+    <h2>2 · 窄图标栏：按可用高度逐级降级</h2>
+    <p class="lead">斜线区域是剩余空白。组件测量"上方最后一个导航图标的底边"到"用量按钮"之间的高度，选择放得下的最丰富档位；升档需多出 16px（回差），避免拖动窗口时来回跳。本节为圆环样式；M、S 两档的四种样式 × 深浅色见第 4 节。</p>
+    <div class="row" id="m-tiers"></div>
+  </section>
+
+  <section class="sec" id="states">
+    <h2>3 · 窄图标栏：全部状态（M 档，圆环样式）</h2>
+    <p class="lead">告急类状态按窗口分别判断；同步类状态作用于整个看板，用右上角 6px 圆点表示，只有需要用户处理时（已停止）才出现文字。</p>
+    <h3>浅色</h3><div class="row" id="m-states-light"></div>
+    <h3>深色</h3><div class="row" id="m-states-dark"></div>
+  </section>
+
+  <section class="sec" id="styles">
+    <h2>4 · 四种图标样式</h2>
+    <p class="lead">所有样式都显示百分比文字，并按等级着色（咖啡样式原先不显示等级，v1.0 让杯身描边和百分比变色）。下排为 S 紧凑档：去掉时间标签，图标缩小，沙漏去高光、咖啡去蒸汽。</p>
+    <h3>M 标准档 · 浅色 / 深色（每周额度处于告急）</h3><div class="row" id="m-styles-m"></div>
+    <h3>S 紧凑档 · 浅色 / 深色（5 小时处于危险）</h3><div class="row" id="m-styles-s"></div>
+  </section>
+
+  <section class="sec" id="expanded">
+    <h2>5 · 展开侧栏（220~300px）：横向行式，不和对话列表抢空间</h2>
+    <p class="lead">按侧栏总高度选密度：≥ 720 为"详细"（两行 + 进度条 + 今日），560~719 为"紧凑"（一行一个窗口），&lt; 560 为"极简"（一行两个胶囊）。容器无底色无描边，悬停才出现底色。</p>
+    <div class="row top-align" id="m-expanded"></div>
+  </section>
+
+  <section class="sec" id="card">
+    <h2>6 · 详情卡片：额度页 / 用量统计页 / 设置页</h2>
+    <p class="lead">头部去掉标题行，改为"页签 + 设置 + 关闭"，省约 30px。额度页同时给出倒计时和重置时刻，加一行节奏说明；样式和时间偏好移到设置页。统计页把"截至时间"并入页脚，和刷新按钮放在一起；最小字号 10px。</p>
+    <div class="row top-align" id="m-card"></div>
+  </section>
+
+  <section class="sec" id="en">
+    <h2>7 · 英文界面、悬停提示与键盘焦点</h2>
+    <p class="lead">英文标签按 10px 字号校验宽度 ≤ 48px；悬停 500ms 出现单行提示；看板是一个 toolbar，在 Tab 序列里只占一个停靠点，↑/↓ 在块之间移动，焦点环为 2px <code>--focus</code>。</p>
+    <div class="row top-align" id="m-en"></div>
+  </section>
+
+  <section class="sec" id="demo">
+    <h2>8 · 在线演示页首屏（demo/index.html 改版）</h2>
+    <p class="lead">首屏只讲一件事："把 Codex 侧栏的空白，变成额度看板"。右侧窗口运行真实组件，"安装前 / 安装后"对比空白区；下方控制带可切换场景、样式、侧栏形态，并用"窗口高度"滑杆演示降级。中英切换同时作用于页面和组件。</p>
+    <div class="row" id="m-demo"></div>
+  </section>
+
+  <section class="sec" id="launcher">
+    <h2>9 · 启动器图标：显示名区分 + 右下角角标</h2>
+    <p class="lead">灰色方块代表"原应用图标"（示意，不绘制任何第三方 logo）。角标直径为图标的 38%，带白色描边；32px 及以下只保留圆点，16px 不画。显示名统一改为 <code>Codex · {{NAME}}</code>。合成只用 macOS 自带的 JXA（AppKit）和 <code>iconutil</code>。</p>
+    <div class="row" id="m-launcher"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  // ───────────────────────── 基础图形（几何与 src/widget.js 保持一致） ─────────────────────────
+  let UID = 0;
+  const $ = (id) => document.getElementById(id);
+  const tc = (lv) => lv === 'warn' ? 't-warn' : lv === 'danger' ? 't-danger' : lv === 'stale' ? 't-muted' : '';
+  const pt = (r, frac) => { const a = frac * 2 * Math.PI; return [18 + r * Math.sin(a), 18 - r * Math.cos(a)]; };
+  const C15 = 2 * Math.PI * 15, C10 = 2 * Math.PI * 10;
+
+  function ring({ f = 0, lv = 'ok', size = 36, pace = null, text = '', sw = 3.2, spin = false, fs, noText = false }) {
+    let s = `<circle cx="18" cy="18" r="15" fill="none" stroke="var(--track)" stroke-width="${sw}"/>`;
+    if (f > 0) s += `<circle cx="18" cy="18" r="15" fill="none" stroke="var(--${lv})" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C15.toFixed(2)}" stroke-dashoffset="${(C15 * (1 - f)).toFixed(2)}" transform="rotate(-90 18 18)"/>`;
+    if (spin) s += `<g class="spin"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--muted)" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${(C15 * .25).toFixed(2)} ${C15.toFixed(2)}" transform="rotate(-90 18 18)"/></g>`;
+    if (pace !== null) { const [x1, y1] = pt(12.4, pace), [x2, y2] = pt(17.6, pace); s += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="var(--fg)" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>`; }
+    const fz = fs || (size >= 34 ? 10.5 : size >= 28 ? 9.5 : 9);
+    return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 36 36" width="${size}" height="${size}" aria-hidden="true">${s}</svg>${noText ? '' : `<span class="pct ${tc(lv)}" style="font-size:${fz}px">${text}</span>`}</div>`;
+  }
+  function mini(f, lv = 'ok', size = 14, sw = 4.6) { return ring({ f, lv, size, sw, noText: true }); }
+  function dual({ fo, lvo, fi, lvi, text, lv, size = 34 }) {
+    const arc = (r, C, f, l) => f > 0 ? `<circle cx="18" cy="18" r="${r}" fill="none" stroke="var(--${l})" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C * (1 - f)).toFixed(2)}" transform="rotate(-90 18 18)"/>` : '';
+    const s = `<circle cx="18" cy="18" r="15" fill="none" stroke="var(--track)" stroke-width="3"/><circle cx="18" cy="18" r="10" fill="none" stroke="var(--track)" stroke-width="3"/>${arc(15, C15, fo, lvo)}${arc(10, C10, fi, lvi)}`;
+    return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 36 36" width="${size}" height="${size}">${s}</svg><span class="pct ${tc(lv)}" style="font-size:8.5px">${text}</span></div>`;
+  }
+  const SAND = (() => { // 沙漏沙面高度查表（与 widget.js SAND_LEVEL 相同）
+    const P0 = [27.5, 4.5], P1 = [27, 15.5], P2 = [20, 19.5], P3 = [18, 26], pts = [];
+    for (let k = 0; k <= 400; k++) { const t = k / 400, u = 1 - t;
+      pts.push([u*u*u*P0[1] + 3*u*u*t*P1[1] + 3*u*t*t*P2[1] + t*t*t*P3[1], u*u*u*P0[0] + 3*u*u*t*P1[0] + 3*u*t*t*P2[0] + t*t*t*P3[0] - 18]); }
+    const area = new Array(pts.length).fill(0);
+    for (let k = pts.length - 2; k >= 0; k--) area[k] = area[k + 1] + (pts[k + 1][0] - pts[k][0]) * (pts[k][1] + pts[k + 1][1]);
+    const lut = [];
+    for (let i = 0; i <= 100; i++) { const target = area[0] * i / 100; let k = pts.length - 1; while (k > 0 && area[k] < target) k--;
+      const k1 = Math.min(k + 1, pts.length - 1), r = (area[k] - target) / (area[k] - area[k1] || 1); lut.push(pts[k][0] + r * (pts[k1][0] - pts[k][0])); }
+    return (f) => lut[Math.round(Math.max(0, Math.min(1, f)) * 100)];
+  })();
+  function hourglass(f, lv, w = 29, plain = false) {
+    const i = ++UID, sand = lv === 'danger' ? 'var(--danger)' : lv === 'stale' ? 'var(--stale)' : lv === 'warn' ? 'var(--warn)' : `url(#sd${i})`;
+    const topY = SAND(f), botY = 52 - SAND(f);
+    return `<div class="ico"><svg viewBox="0 0 36 52" width="${w}" height="${(w * 52 / 36).toFixed(1)}"><defs>
+      <linearGradient id="wd${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--wood1)"/><stop offset="1" style="stop-color:var(--wood2)"/></linearGradient>
+      <linearGradient id="sd${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--sand2)"/><stop offset=".45" style="stop-color:var(--sand)"/><stop offset="1" style="stop-color:var(--sand2)"/></linearGradient>
+      <clipPath id="ht${i}"><path d="M8.5 4.5h19c-.5 11-7.5 15-9.5 21.5-2-6.5-9-10.5-9.5-21.5z"/></clipPath>
+      <clipPath id="hb${i}"><path d="M8.5 47.5h19c-.5-11-7.5-15-9.5-21.5-2 6.5-9 10.5-9.5 21.5z"/></clipPath></defs>
+      <path d="M8 4c0 11 7.5 15.5 10 22-2.5 6.5-10 11-10 22h20c0-11-7.5-15.5-10-22 2.5-6.5 10-11 10-22z" fill="var(--glass)"/>
+      <rect x="0" width="36" y="${topY}" height="${Math.max(.01, 26 - topY)}" fill="${sand}" clip-path="url(#ht${i})"/>
+      <rect x="0" width="36" y="${botY}" height="${Math.max(.01, 48 - botY)}" fill="${sand}" clip-path="url(#hb${i})"/>
+      ${f < .98 ? `<path d="M8 ${botY + .2}Q18 ${botY - 2.6} 28 ${botY + .2}Z" fill="${sand}" clip-path="url(#hb${i})"/>` : ''}
+      <path d="M8 4c0 11 7.5 15.5 10 22-2.5 6.5-10 11-10 22M28 4c0 11-7.5 15.5-10 22 2.5 6.5 10 11 10 22" fill="none" stroke="var(--glassline)" stroke-width="1.1"/>
+      ${plain ? '' : '<path d="M10.6 7.5c.6 5.2 2.6 8.6 4.6 11.2M10.6 44.5c.6-5.2 2.6-8.6 4.6-11.2" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1" stroke-linecap="round"/>'}
+      <rect x="3.2" y="3.6" width="1.9" height="44.8" rx=".95" fill="url(#wd${i})"/><rect x="30.9" y="3.6" width="1.9" height="44.8" rx=".95" fill="url(#wd${i})"/>
+      <rect x="1.5" y="1" width="33" height="3.6" rx="1.8" fill="url(#wd${i})"/><rect x="1.5" y="47.4" width="33" height="3.6" rx="1.8" fill="url(#wd${i})"/></svg></div>`;
+  }
+  function coffee(f, lv, w = 36, plain = false) {
+    const i = ++UID, top = 15 + 24.6 * (1 - f), wisps = plain ? 0 : f >= .6 ? 3 : f >= .3 ? 2 : f > 0 ? 1 : 0;
+    const cup = lv === 'danger' ? 'var(--danger)' : lv === 'warn' ? 'var(--warn)' : lv === 'stale' ? 'var(--stale)' : 'var(--fg)';
+    const ws = ['M14 12c-3-3 3-5 0-9', 'M20 12.5c-3-3 3-5 0-9', 'M26 12c-3-3 3-5 0-9'].slice(0, wisps).map((d) => `<path d="${d}" opacity=".7"/>`).join('');
+    return `<div class="ico"><svg viewBox="0 0 40 46" width="${w}" height="${(w * 46 / 40).toFixed(1)}">
+      <g fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round">${ws}</g>
+      <clipPath id="cp${i}"><path d="M7.5 15h25l-2.2 21a4 4 0 0 1-4 3.6H13.7a4 4 0 0 1-4-3.6z"/></clipPath>
+      <rect x="0" width="40" y="${top}" height="${24.6 * f + .01}" fill="${lv === 'stale' ? 'var(--stale)' : '#8B5A3C'}" clip-path="url(#cp${i})"/>
+      ${f > .02 ? `<rect x="0" width="40" y="${top}" height="2" fill="#C8996B" clip-path="url(#cp${i})"/>` : ''}
+      <path d="M7.5 15h25l-2.2 21a4 4 0 0 1-4 3.6H13.7a4 4 0 0 1-4-3.6z" fill="none" stroke="${cup}" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M32 19.5h2.5a4 4 0 0 1 0 8H31" fill="none" stroke="${cup}" stroke-width="1.6"/><path d="M5 43h30" stroke="${cup}" stroke-width="1.6" stroke-linecap="round"/></svg></div>`;
+  }
+  function battery(f, lv, w = 29, charging = false) {
+    const i = ++UID, h = 35 * f, col = lv === 'danger' ? 'var(--danger)' : lv === 'warn' ? 'var(--warn)' : lv === 'stale' ? 'var(--stale)' : 'var(--ok)';
+    return `<div class="ico"><svg viewBox="0 0 30 50" width="${w}" height="${(w * 50 / 30).toFixed(1)}">
+      <clipPath id="bc${i}"><rect x="6" y="9" width="18" height="35" rx="3.5"/></clipPath>
+      <rect x="10.5" y="1.5" width="9" height="4" rx="1.6" fill="var(--fg)" opacity=".55"/>
+      <rect x="3" y="5.5" width="24" height="42" rx="6.5" fill="none" stroke="var(--fg)" stroke-width="2"/>
+      <rect x="6" width="18" y="${44 - h}" height="${Math.max(.01, h)}" fill="${col}" clip-path="url(#bc${i})"/>
+      ${charging ? '<path d="M16.8 16 10.5 28.2h4.6L13.2 37.5 19.5 25.3h-4.6z" fill="var(--bolt)" stroke="var(--fg)" stroke-width=".7" stroke-linejoin="round"/>' : ''}</svg></div>`;
+  }
+  function spark(vals, w = 34, h = 14, gap = 1.5) {
+    const bw = (w - gap * (vals.length - 1)) / vals.length;
+    const bars = vals.map((v, k) => { const bh = Math.max(1.5, v * h); return `<rect x="${(k * (bw + gap)).toFixed(2)}" y="${(h - bh).toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" rx=".8" fill="var(--ok)" opacity="${k === vals.length - 1 ? 1 : .45}"/>`; }).join('');
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${bars}</svg>`;
+  }
+
+  // ───────────────────────── 窄栏看板 ─────────────────────────
+  const TL = { ring: ['距重置', '重置时间'], hourglass: ['距翻转', '翻转时间'], coffee: ['距续杯', '续杯时间'], battery: ['距充满', '充满时间'] };
+  const pctOf = (w) => w.pctText ?? `${Math.round(w.f * 100)}%`;
+  function icon(style, w, tier) {
+    const S = tier === 'S';
+    if (style === 'ring') return ring({ f: w.f, lv: w.lv, size: S ? 28 : 36, pace: w.pace ?? null, text: pctOf(w), spin: w.spin });
+    const pct = `<span class="pct2 ${tc(w.lv)}" ${S ? 'style="font-size:10px"' : ''}>${pctOf(w)}</span>`;
+    if (style === 'hourglass') return hourglass(w.f, w.lv, S ? 21 : 29, S) + pct;
+    if (style === 'coffee') return coffee(w.f, w.lv, S ? 27 : 36, S) + pct;
+    return battery(w.f, w.lv, S ? 18 : 29, w.charging) + pct;
+  }
+  function blk(style, w, { tier = 'M', mode = 0, hover = false, focus = false, labels = TL, mk = '' } = {}) {
+    const cls = `w${hover ? ' hover' : ''}${focus ? ' focus' : ''}`;
+    const time = mode ? w.dl : w.cd;
+    if (tier === 'S') return `<div class="${cls}"><span class="lbl">${w.label}</span>${icon(style, w, 'S')}<span class="cd ${w.cdCls || ''}">${time}</span></div>`;
+    return `<div class="${cls}">${mk}<span class="lbl">${w.label}</span>${icon(style, w, 'M')}<span class="lbl">${w.tl || labels[style][mode]}</span><span class="cd ${w.cdCls || ''}">${time}</span></div>`;
+  }
+  function today(v, vals, label = '今日', mk = '') { return `<div class="w">${mk}<span class="lbl">${label}</span><span class="tv">${v}</span>${spark(vals)}</div>`; }
+  function dock(inner, { s = false, dot = null, stop = false, dim = false, mk = '' } = {}) {
+    return `<div class="dock${s ? ' s' : ''}${dim ? ' dim' : ''}">${mk}${dot ? `<i class="sdot ${dot}"></i>` : ''}${stop ? '<span class="stopline">已停止</span>' : ''}${inner}<div class="sep"></div></div>`;
+  }
+
+  const NAV = [
+    '<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z"/>',
+    '<rect x="4" y="7" width="11" height="14" rx="2"/><path d="M8 3.5h9.5A2.5 2.5 0 0 1 20 6v11"/>',
+    '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+    '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+    '<circle cx="6" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18" cy="12" r="1.2" fill="currentColor"/>',
+    null,
+    '<circle cx="7" cy="5.5" r="2"/><circle cx="7" cy="18.5" r="2"/><circle cx="17" cy="8" r="2"/><path d="M7 7.5v9M17 10c0 4-10 2.5-10 6.5"/>',
+    '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5H10l2 2.5h6.5a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    '<rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/>',
+    '<path d="M12 3.5 19.5 7.7v8.6L12 20.5 4.5 16.3V7.7z"/><path d="M4.5 7.7 12 12l7.5-4.3M12 12v8.5"/>',
+    '<circle cx="12" cy="6" r="2.2"/><path d="M12 8.2V20M6 14a6 6 0 0 0 12 0M9 11.5h6"/>',
+  ];
+  const svgI = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  function nav(list = NAV, on = 0) { return `<div class="nav">${list.map((p, k) => p === null ? '<i class="nsep"></i>' : `<span class="ni${k === on ? ' on' : ''}">${svgI(p)}</span>`).join('')}</div>`; }
+  const BOTTOM = `<div class="bottom"><span class="ubtn">${svgI('<path d="M4.5 16a8 8 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/>')}</span><span class="avatar">AB</span></div>`;
+  function crop({ theme, free, d, cap, sub = '', w = 52, hatch = true, navList = NAV.slice(8) }) {
+    return `<figure><div class="cx-rail crop ${theme}" style="width:${w}px">${nav(navList, -1)}<div class="freebox${hatch ? ' hatch' : ''}" style="height:${free}px">${d}</div>${BOTTOM}</div><figcaption><b>${cap}</b>${sub}</figcaption></figure>`;
+  }
+
+  // 示例数据
+  const W5 = { label: '5 小时', f: .72, lv: 'ok', pace: .433, cd: '2:10', dl: '18:37' };
+  const WW = { label: '每周', f: .46, lv: 'ok', pace: .167, cd: '1天4时', dl: '周五\n00:27' };
+  const SPARK = [.35, .6, .42, .8, .5, .66, .9];
+
+  // ───────────────────────── 1 · 核心方案 ─────────────────────────
+  function heroWin({ theme, h = 800, w = 620, d, extra = '', legend = '' }) {
+    return `<div class="cx ${theme}" style="width:${w}px;height:${h}px">
+      <div class="cx-rail" style="width:52px"><div class="lights"><i></i><i></i><i></i></div>${nav()}<div class="spacer"></div>${d}${BOTTOM}</div>
+      <div class="cx-main"><div class="bar" style="width:38%;height:12px;margin-top:4px"></div><div style="height:26px"></div>
+        <div class="bar" style="width:86%"></div><div class="bar" style="width:74%"></div><div class="bar" style="width:80%"></div><div class="bubble"></div>
+        <div style="height:18px"></div><div class="bar" style="width:64%"></div><div class="bar" style="width:88%"></div><div class="bar" style="width:52%"></div>
+        ${legend}<div class="composer"></div></div>${extra}</div>`;
+  }
+  const legend = `<div style="position:absolute;left:22px;right:22px;top:300px;border:1px dashed var(--line);border-radius:12px;padding:14px 16px;font-size:12px;line-height:1.9;color:var(--muted);background:var(--win)">
+    <div style="color:var(--fg);font-weight:600;margin-bottom:2px">侧栏看板（L 档）从上到下</div>
+    ① 5 小时额度：名称 / 圆环 + 剩余 % / 时间标签 / 倒计时<br>② 每周额度：同上，多天时显示"1天4时"<br>③ 今日 Token：数值 + 近 7 日迷你柱（今天为实色）<br>
+    ④ 节奏刻度：填充越过刻度说明有余量<br>⑤ 分隔线，下方为原生用量按钮与头像（不改动）<br>
+    <span style="font-size:11px">点击 ①② 打开额度页，点击 ③ 打开"用量统计 · 今天"。</span></div>`;
+  const heroDockL = dock(blk('ring', W5, { mk: '<i class="mk">①</i><i class="mk r">④</i>' }) + blk('ring', WW, { mk: '<i class="mk">②</i>' }) + today('1.2M', SPARK, '今日', '<i class="mk">③</i>'), { mk: '<i class="mk">⑤</i>' });
+  const heroDockD = dock(blk('ring', W5, { hover: true }) + blk('ring', WW) + today('1.2M', SPARK));
+
+  function quotaCard({ ws, foot = '自动同步 · 14 秒前更新', footLv = 'ok', tabs = ['额度', '用量统计'], left = '剩余', en = false }) {
+    const body = ws.map((w) => `<div class="blk"><div class="btop"><span>${w.title}</span><span class="big ${tc(w.lv)}">${Math.round(w.f * 100)}%<small>${left}</small></span></div>
+      <div class="cbar"><i class="b-${w.lv}" style="width:${w.f * 100}%"></i>${w.pace != null ? `<s style="left:calc(${(w.pace * 100).toFixed(1)}% - 1px)"></s>` : ''}</div>
+      <div class="crow"><span>${w.c1} <b>${w.c2}</b></span><span>${w.c3}</span></div>${w.p ? `<div class="pace ${w.hot ? 'hot' : ''}">${w.p}</div>` : ''}</div>`).join('');
+    return `<div class="chd"><div class="seg"><span class="on">${tabs[0]}</span><span>${tabs[1]}</span></div><span class="ib" title="${en ? 'Settings' : '设置'}">${GEAR}</span><span class="ib">×</span></div>${body}
+      <div class="cft"><i class="d ${footLv}"></i><span class="grow">${foot}</span><span class="ib">${REFRESH}</span></div>`;
+  }
+  const GEAR = svgI('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>');
+  const REFRESH = svgI('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.5"/>');
+  const Q_NORMAL = [
+    { title: '5 小时额度', f: .72, lv: 'ok', pace: .433, c1: '距重置', c2: '02:10:44', c3: '今天 18:37', p: '节奏正常 · 按当前速度可用到重置' },
+    { title: '每周额度', f: .46, lv: 'ok', pace: .167, c1: '距重置', c2: '1天 04:11:43', c3: '周五 00:27', p: '节奏正常 · 按当前速度可用到重置' },
+  ];
+  $('m-hero').innerHTML =
+    `<figure class="wide">${heroWin({ theme: 't-light', d: heroDockL, legend })}<figcaption><b>浅色 · 静止</b>窗口高 800px，空白约 320px，进入 L 档</figcaption></figure>` +
+    `<figure class="wide">${heroWin({ theme: 't-dark', d: heroDockD, extra: `<div class="card abs" style="left:62px;top:388px">${quotaCard({ ws: Q_NORMAL })}</div>` })}<figcaption><b>深色 · 悬停 5 小时块并打开卡片</b>卡片在顶层弹出，垂直中心对齐触发块</figcaption></figure>`;
+
+  // ───────────────────────── 2 · 高度降级 ─────────────────────────
+  const tiers = [
+    { cap: 'L 完整', sub: '可用 ≥ 286px<br>两个额度 + 今日', free: 300, d: dock(blk('ring', W5) + blk('ring', WW) + today('1.2M', SPARK)) },
+    { cap: 'M 标准', sub: '可用 ≥ 226px<br>收起今日块', free: 236, d: dock(blk('ring', W5) + blk('ring', WW)) },
+    { cap: 'S 紧凑', sub: '可用 ≥ 162px<br>去掉时间标签，图标 28px', free: 172, d: dock(blk('ring', W5, { tier: 'S' }) + blk('ring', WW, { tier: 'S' }), { s: true }) },
+    { cap: 'XS 单点', sub: '可用 ≥ 88px<br>双环：外每周、内 5 小时<br>中心与时间取较紧张的窗口', free: 98, d: dock(`<div class="w">${dual({ fo: .46, lvo: 'ok', fi: .72, lvi: 'ok', text: '46%', lv: 'ok' })}<span class="cd">1天4时</span></div>`, { s: true }) },
+    { cap: 'XS · 告急', sub: '最紧张的是 5 小时（8%）<br>中心与时间随之切换', free: 98, d: dock(`<div class="w">${dual({ fo: .46, lvo: 'ok', fi: .08, lvi: 'danger', text: '8%', lv: 'danger' })}<span class="cd">3:05</span></div>`, { s: true }) },
+    { cap: 'P 状态条', sub: '可用 &lt; 88px<br>正常时不显示，<br>异常时一根 20×4 色条', free: 40, d: `<div class="dock s" style="padding:4px 0 6px"><i class="pip danger"></i><div class="sep"></div></div>` },
+  ];
+  $('m-tiers').innerHTML = tiers.map((t) => crop({ theme: 't-light', free: t.free, d: t.d, cap: t.cap, sub: t.sub })).join('') +
+    `<div class="themelabel">深色</div>` + tiers.slice(0, 4).map((t) => crop({ theme: 't-dark', free: t.free, d: t.d, cap: t.cap, sub: '' })).join('');
+
+  // ───────────────────────── 3 · 全部状态 ─────────────────────────
+  const stateList = () => [
+    { cap: '正常', sub: '填充越过刻度＝有余量', d: dock(blk('ring', W5) + blk('ring', WW)) },
+    { cap: '告急 ≤ 25%', sub: '填充与文字变色', d: dock(blk('ring', { ...W5, f: .22, lv: 'warn', pace: .62, cd: '3:05' }) + blk('ring', WW)) },
+    { cap: '危险 ≤ 10%', sub: '进入时脉冲一次', d: dock(blk('ring', { ...W5, f: .08, lv: 'danger', pace: .62, cd: '3:05' }) + blk('ring', WW)) },
+    { cap: '已用完', sub: '恢复时间加粗', d: dock(blk('ring', { ...W5, f: 0, lv: 'danger', pace: null, cd: '1:12', cdCls: 'bold' }) + blk('ring', { ...WW, f: .31 })) },
+    { cap: '重置中', sub: '弧线旋转，最长 30s', d: dock(blk('ring', { ...W5, f: 0, lv: 'ok', pace: null, pctText: '—', spin: true, cd: '重置中' }) + blk('ring', WW)) },
+    { cap: '加载中', sub: '骨架占位，避免跳动', d: dock(`<div class="w breath"><i class="skel"></i>${ring({ f: 0, text: '' })}<i class="skel"></i></div><div class="w breath"><i class="skel"></i>${ring({ f: 0, text: '' })}<i class="skel"></i></div>`) },
+    { cap: '同步失败 · 无数据', sub: '点开卡片可重试', d: dock(`<div class="w"><span class="lbl">额度</span>${ring({ f: 0, text: '!', lv: 'stale' })}<span class="cd t-danger">同步失败</span></div>`) },
+    { cap: '同步失败 · 有数据', sub: '右上角黄点；数据照常', d: dock(blk('ring', W5) + blk('ring', WW), { dot: 'warn' }) },
+    { cap: '数据过期', sub: '变灰 + 空心点；倒计时照走', d: dock(blk('ring', { ...W5, lv: 'stale', pace: null }) + blk('ring', { ...WW, lv: 'stale', pace: null }), { dot: 'stale' }) },
+    { cap: '同步程序已停止', sub: '唯一出现文字的同步状态', d: dock(blk('ring', W5) + blk('ring', WW), { dot: 'danger', stop: true, dim: true }) },
+    { cap: '无限制', sub: '满环 + ∞', d: dock(`<div class="w"><span class="lbl">额度</span>${ring({ f: 1, text: '∞', fs: 14 })}<span class="cd">无限制</span></div>`) },
+    { cap: '只有每周额度', sub: 'L 档时补上今日块', d: dock(blk('ring', WW) + today('860K', [.5, .3, .7, .4, .6, .2, .55])) },
+  ];
+  $('m-states-light').innerHTML = stateList().map((s) => crop({ theme: 't-light', free: 250, d: s.d, cap: s.cap, sub: s.sub, hatch: false })).join('');
+  $('m-states-dark').innerHTML = stateList().map((s) => crop({ theme: 't-dark', free: 250, d: s.d, cap: s.cap, sub: '', hatch: false })).join('');
+
+  // ───────────────────────── 4 · 四种样式 ─────────────────────────
+  const NAMES = { ring: '圆环', hourglass: '沙漏', coffee: '咖啡', battery: '电池' };
+  const WWwarn = { ...WW, f: .22, lv: 'warn', pace: .167 };
+  const styleCropM = (st, theme, cap) => crop({ theme, free: 290, d: dock(blk(st, { ...W5, charging: false }) + blk(st, WWwarn)), cap, hatch: false });
+  const W5danger = { ...W5, f: .08, lv: 'danger', pace: .62, cd: '3:05', charging: false };
+  const styleCropS = (st, theme, cap) => crop({ theme, free: 200, d: dock(blk(st, W5danger, { tier: 'S' }) + blk(st, WW, { tier: 'S' }), { s: true }), cap, hatch: false });
+  $('m-styles-m').innerHTML = Object.keys(NAMES).map((st) => styleCropM(st, 't-light', NAMES[st])).join('') + '<div class="themelabel">深色</div>' + Object.keys(NAMES).map((st) => styleCropM(st, 't-dark', NAMES[st])).join('') +
+    crop({ theme: 't-light', free: 290, d: dock(blk('battery', { ...W5, f: .91, cd: '8分', charging: true }) + blk('battery', WW)), cap: '电池 · 10 分钟内', sub: '出现充电闪电', hatch: false }) +
+    crop({ theme: 't-light', free: 290, d: dock(blk('ring', W5, { mode: 1 }) + blk('ring', WW, { mode: 1 })), cap: '截止时间模式', sub: '跨天显示两行', hatch: false });
+  $('m-styles-s').innerHTML = Object.keys(NAMES).map((st) => styleCropS(st, 't-light', NAMES[st])).join('') + '<div class="themelabel">深色</div>' + Object.keys(NAMES).map((st) => styleCropS(st, 't-dark', NAMES[st])).join('');
+
+  // ───────────────────────── 5 · 展开侧栏 ─────────────────────────
+  const CONV = ['重构数据同步模块', '修复登录页样式问题', '编写单元测试', '整理接口文档', '优化首页加载速度', '排查构建失败原因', '迁移到新的配置格式', '实现导出功能', '更新依赖版本', '调整日志格式', '补充错误处理', '清理过期脚本', '升级打包配置'];
+  function sideMock({ theme, h = 640, w = 260, xd, en = false }) {
+    return `<div class="cx ${theme}" style="width:${w + 46}px;height:${h}px"><div class="side" style="width:${w}px">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="act">${svgI('<path d="M12 5v14M5 12h14"/>')}${en ? 'New chat' : '新对话'}</div><div class="act">${svgI('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>')}${en ? 'Search' : '搜索'}</div>
+      <div class="shd">${en ? 'Recent' : '最近'}</div>
+      <div class="list">${CONV.map((c, k) => `<div class="li${k === 0 ? ' on' : ''}">${en ? ['Refactor sync module', 'Fix login page styles', 'Write unit tests', 'Tidy API docs', 'Speed up first load', 'Investigate build failure', 'Migrate config format', 'Add export', 'Bump dependencies', 'Adjust log format', 'Handle errors', 'Remove old scripts', 'Upgrade bundler'][k] : c}</div>`).join('')}</div>
+      ${xd}
+      <div class="foot"><span class="avatar">AB</span><span class="grow">${en ? 'Sample user' : '示例用户'}</span><span class="ubtn" style="width:22px;height:22px">${svgI('<path d="M4.5 16a8 8 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/>')}</span></div>
+    </div><div style="flex:1;padding:16px 10px"><div class="bar"></div><div class="bar" style="width:60%"></div></div></div>`;
+  }
+  const xIcon = (st, w) => st === 'battery' ? `<span class="xi">${battery(w.f, w.lv, 10)}</span>` : `<span class="xi">${mini(w.f, w.lv, 14)}</span>`;
+  function xFull(ws, { today: td = null, hover = false, st = 'ring', stat = '' } = {}) {
+    return `<div class="xdock${hover ? ' hover' : ''}">${stat}${ws.map((w) => `<div class="xrow">${xIcon(st, w)}<span class="xn">${w.label}</span><span class="xp ${tc(w.lv)}">${w.pctText ?? Math.round(w.f * 100) + '%'}</span><span class="xt">· ${w.t}</span></div>
+      <div class="xbar"><i class="b-${w.lv}" style="width:${w.f * 100}%"></i>${w.pace != null ? `<s style="left:calc(${(w.pace * 100).toFixed(1)}% - 1px)"></s>` : ''}</div>`).join('')}${td ? `<div class="xtoday"><span>${td[0]}</span>${spark(SPARK, 44, 12, 2)}</div>` : ''}</div>`;
+  }
+  function xCompact(ws, { stat = '', dim = false } = {}) {
+    return `<div class="xdock" ${dim ? 'style="opacity:.6"' : ''}>${stat}${ws.map((w) => `<div class="xrow c">${xIcon('ring', w)}<span class="xn">${w.label}</span><span class="xp ${tc(w.lv)}">${Math.round(w.f * 100)}%</span><span class="xt">${w.s}</span></div>`).join('')}</div>`;
+  }
+  function xMin(ws) { return `<div class="xdock"><div class="xmin">${ws.map((w) => `<span class="chip">${mini(w.f, w.lv, 12, 5)}<b class="${tc(w.lv)}">${Math.round(w.f * 100)}%</b>· ${w.s}</span>`).join('')}</div></div>`; }
+  const X5 = { label: '5 小时', f: .72, lv: 'ok', pace: .433, t: '2:10后重置', s: '2:10' };
+  const XW = { label: '每周', f: .46, lv: 'ok', pace: .167, t: '1天4时后重置', s: '1天4时' };
+  const stat = (lv, txt) => `<div class="xstat" style="color:var(--${lv === 'danger' ? 'danger-text' : lv === 'warn' ? 'warn-text' : 'muted'})"><i style="background:var(--${lv})"></i>${txt}</div>`;
+  $('m-expanded').innerHTML = [
+    [sideMock({ theme: 't-light', h: 760, xd: xFull([X5, XW], { today: ['今日 <b>1.2M</b> Token'] }) }), '详细 · 浅色', '侧栏高 ≥ 720；约 116px'],
+    [sideMock({ theme: 't-dark', h: 760, xd: xFull([{ ...X5, f: .08, lv: 'danger', pace: .62, t: '3:05后重置' }, { ...XW, f: .22, lv: 'warn' }], { today: ['今日 <b>3.6M</b> Token'], hover: true }) }), '详细 · 深色 · 危险 + 告急 · 悬停', '进度条随等级变色'],
+    [sideMock({ theme: 't-light', h: 640, xd: xCompact([X5, XW]) }), '紧凑 · 浅色', '560~719；约 60px'],
+    [sideMock({ theme: 't-dark', h: 640, xd: xCompact([X5, XW], { stat: stat('danger', '同步程序已停止 · 请从程序坞重开'), dim: false }) }), '紧凑 · 深色 · 已停止', '状态行置顶，数据变淡'],
+    [sideMock({ theme: 't-light', h: 520, xd: xMin([X5, XW]) }), '极简 · 浅色', '&lt; 560；约 32px，名称在提示与 aria 中'],
+    [sideMock({ theme: 't-light', h: 760, en: true, xd: xFull([{ ...X5, label: '5-hour', t: 'in 2:10' }, { ...XW, label: 'Weekly', t: 'in 1d 4h' }], { today: ['Today <b>1.2M</b> tokens'], st: 'battery' }) }), 'English · 详细 · 电池样式', '行首图标随样式变化'],
+  ].map(([html, cap, sub]) => `<figure class="wide">${html}<figcaption><b>${cap}</b>${sub}</figcaption></figure>`).join('');
+
+  // ───────────────────────── 6 · 详情卡片 ─────────────────────────
+  function cardWrap(theme, inner, cap, sub) { return `<figure class="wide"><div class="${theme}" style="padding:16px;border-radius:14px;background:var(--win);border:1px solid var(--hair)"><div class="card">${inner}</div></div><figcaption><b>${cap}</b>${sub}</figcaption></figure>`; }
+  const Q_HOT = [
+    { title: '5 小时额度', f: .08, lv: 'danger', pace: .617, c1: '距重置', c2: '03:05:12', c3: '今天 19:32', p: '节奏偏快 · 按当前速度约 10分后用完', hot: true },
+    { title: '每周额度', f: .22, lv: 'warn', pace: .325, c1: '距重置', c2: '2天 06:40:02', c3: '周六 21:05', p: '节奏偏快 · 按当前速度约 1天8时后用完', hot: true },
+  ];
+  const insightsHead = (sel) => `<div class="chd"><div class="seg"><span>额度</span><span class="on">用量统计</span></div><span class="ib">${GEAR}</span><span class="ib">×</span></div>
+    <div class="seg sm">${['今天', '近7天', '近30天', '全部'].map((p) => `<span class="${p === sel ? 'on' : ''}">${p}</span>`).join('')}</div>`;
+  const models = (rows) => `<div class="mt"><span>模型 Top 3</span><span>按 Token</span></div>${rows.map(([n, v, p]) => `<div class="mrow"><div class="h"><span>${n}</span><b>${v}</b></div><div class="tk"><i style="width:${p}%"></i></div></div>`).join('')}`;
+  const insFoot = (t) => `<div class="cft"><span class="grow">${t}</span><span class="ib">${REFRESH}</span></div>`;
+  const week = `${insightsHead('近7天')}<div class="sum"><strong>3.4M</strong><span>Token</span></div><div class="sub">估算 $4.12 · 仅已定价部分 · 非账单</div>
+    <div class="chart">${[.42, .7, .35, .88, .55, .62, 1].map((v, k) => `<i class="${k === 6 ? 'today' : ''}" style="height:${v * 100}%"></i>`).join('')}</div>
+    <div class="cap"><span>11-21</span><span>每日趋势</span><span>11-27</span></div>
+    ${models([['model-alpha', '1.9M', 56], ['model-beta', '920K', 27], ['model-gamma', '410K', 12]])}
+    <div class="rest"><span>归属未识别 <b>120K</b> ⓘ</span><span>其他模型 52K</span></div>${insFoot('本机日志 · 截至 15:00 · 约 30 秒更新')}`;
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const cells = Array.from({ length: 13 * 7 }, (_, k) => { if (k >= 89) return 'x'; const r = rnd(); if (k > 20 && k < 26 && r < .5) return 'u'; return r < .18 ? '' : r < .4 ? 'l1' : r < .62 ? 'l2' : r < .84 ? 'l3' : 'l4'; });
+  const all = `${insightsHead('全部')}<div class="sum"><strong>16.8M</strong><span>Token</span></div><div class="sub">估算 $24.02 · 仅已定价部分 · 非账单</div>
+    <div class="months" style="grid-template-columns:repeat(13,8px)"><span style="grid-column:1">9月</span><span style="grid-column:5">10月</span><span style="grid-column:10">11月</span></div>
+    <div class="heat">${cells.map((c) => `<i class="cell ${c ? c : ''}"></i>`).join('')}</div>
+    <div class="legend"><span>近90天 · 08-30—11-27</span><span class="sw">少 <i class="cell"></i><i class="cell l1"></i><i class="cell l2"></i><i class="cell l3"></i><i class="cell l4"></i> 多 <i class="cell u"></i> 未确认</span></div>
+    ${models([['model-alpha', '9.2M', 55], ['model-beta', '4.2M', 25], ['model-gamma', '1M', 6]])}
+    <div class="rest"><span>归属未识别 <b>2M</b> ⓘ</span><span>其他模型 336K</span></div>${insFoot('本机日志 · 截至 15:00 · 部分记录 · 约 30 秒更新')}`;
+  const tileSvg = {
+    ring: `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="none" stroke="var(--track)" stroke-width="4"/><circle cx="18" cy="18" r="14" fill="none" stroke="var(--ok)" stroke-width="4" stroke-linecap="round" stroke-dasharray="88" stroke-dashoffset="30" transform="rotate(-90 18 18)"/></svg>`,
+    hourglass: `<svg viewBox="0 0 36 52"><path d="M8 4c0 11 7.5 15.5 10 22-2.5 6.5-10 11-10 22h20c0-11-7.5-15.5-10-22 2.5-6.5 10-11 10-22z" fill="none" stroke="var(--fg)" stroke-width="2.4"/><path d="M11 12h14c-1 4-5 7-7 10-2-3-6-6-7-10z" fill="var(--sand)"/></svg>`,
+    coffee: `<svg viewBox="0 0 40 46"><path d="M7.5 15h25l-2.2 21a4 4 0 0 1-4 3.6H13.7a4 4 0 0 1-4-3.6z" fill="none" stroke="var(--fg)" stroke-width="2.4"/><path d="M9 22h22l-1.4 13.5a3 3 0 0 1-3 2.6H13.4a3 3 0 0 1-3-2.6z" fill="#8B5A3C"/><path d="M32 19.5h2.5a4 4 0 0 1 0 8H31" fill="none" stroke="var(--fg)" stroke-width="2.4"/></svg>`,
+    battery: `<svg viewBox="0 0 30 50"><rect x="3" y="5.5" width="24" height="42" rx="6.5" fill="none" stroke="var(--fg)" stroke-width="2.6"/><rect x="7" y="20" width="16" height="24" rx="3" fill="var(--ok)"/></svg>`,
+  };
+  const settings = `<div class="chd"><span class="ib" style="font-size:16px">‹</span><span style="flex:1;font-size:13px;font-weight:600">设置</span><span class="ib">×</span></div>
+    <div class="sett">
+      <div><div class="k">图标样式</div><div class="tiles">${Object.keys(NAMES).map((k) => `<span class="tile${k === 'ring' ? ' on' : ''}">${tileSvg[k]}${NAMES[k]}</span>`).join('')}</div></div>
+      <div><div class="k">侧栏时间显示</div><div class="seg sm"><span class="on">距重置</span><span>截止时间</span></div></div>
+      <div><div class="k">侧栏密度</div><div class="seg sm"><span class="on">自动</span><span>详细</span><span>紧凑</span></div></div>
+      <div class="sw2"><span>在侧栏显示今日 Token<small>每 5 分钟最多读取一次本机日志，窗口隐藏时暂停</small></span><i class="tog"></i></div>
+      <div class="sw2"><span>显示节奏标记<small>刻度表示均匀使用时此刻应剩余的位置</small></span><i class="tog"></i></div>
+      <div><div class="k">语言</div><div class="seg sm"><span class="on">跟随 Codex</span><span>简体中文</span><span>English</span></div></div>
+      <div class="about">{{NAME}} 1.0 · 数据只在本机处理</div></div>`;
+  const noData = `<div class="chd"><div class="seg"><span class="on">额度</span><span>用量统计</span></div><span class="ib">${GEAR}</span><span class="ib">×</span></div>
+    <div style="padding:18px 4px 8px;text-align:center"><div style="display:flex;justify-content:center;margin-bottom:10px">${ring({ f: 0, text: '!', lv: 'stale', size: 40, fs: 13 })}</div>
+    <div style="font-size:13px;font-weight:600">还没拿到额度数据</div><div style="font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.5">会自动重试；也可以立即重试一次</div>
+    <div style="margin-top:12px"><span style="display:inline-block;border:1px solid var(--cardborder);border-radius:8px;padding:5px 16px;font-size:12px">重试</span></div></div>
+    <div class="cft"><i class="d danger"></i><span class="grow" style="color:var(--danger-text)">同步失败，稍后自动重试</span></div>`;
+  $('m-card').innerHTML =
+    cardWrap('t-light', quotaCard({ ws: Q_NORMAL }), '额度页 · 浅色', '倒计时与重置时刻同时显示；节奏一行') +
+    cardWrap('t-dark', quotaCard({ ws: Q_HOT, foot: '同步失败，稍后自动重试 · 3 分钟前更新', footLv: 'warn' }), '额度页 · 深色 · 危险 + 偏快', '节奏行用 --warn-text；页脚黄点') +
+    cardWrap('t-light', week, '用量统计 · 近7天', '今天一根实色；截至时间并入页脚') +
+    cardWrap('t-dark', all, '用量统计 · 全部（深色）', '90 天热力图；图例与月份 10px') +
+    cardWrap('t-light', settings, '设置页（新增）', '样式/时间从额度页移入') +
+    cardWrap('t-light', noData, '同步失败 · 无数据', '给出明确的下一步');
+
+  // ───────────────────────── 7 · 英文 / 悬停 / 焦点 ─────────────────────────
+  const TL_EN = { ring: ['Resets in', 'Resets at'], hourglass: ['Flips in', 'Flips at'], coffee: ['Refill in', 'Refill at'], battery: ['Full in', 'Full at'] };
+  const E5 = { ...W5, label: '5-hour', cd: '2:10' }, EW = { ...WW, label: 'Weekly', cd: '1d 4h', dl: 'Fri\n00:27' };
+  const enCard = quotaCard({ en: true, tabs: ['Limits', 'Usage'], left: 'left', foot: 'Auto sync · Updated 14s ago', ws: [
+    { title: '5-hour limit', f: .72, lv: 'ok', pace: .433, c1: 'Resets in', c2: '02:10:44', c3: 'Today 18:37', p: 'On pace · lasts until reset' },
+    { title: 'Weekly limit', f: .46, lv: 'ok', pace: .167, c1: 'Resets in', c2: '1d 04:11:43', c3: 'Fri 00:27', p: 'On pace · lasts until reset' }] });
+  const tipCrop = (theme) => `<figure class="wide"><div class="cx ${theme}" style="width:330px;height:420px"><div class="cx-rail" style="width:52px">${nav(NAV.slice(8), -1)}<div class="spacer"></div>${dock(blk('ring', W5, { hover: true }) + blk('ring', WW))}${BOTTOM}</div>
+      <div class="cx-main"></div><span class="tip" style="left:60px;top:190px">5 小时额度 · 剩余 72% · 2 小时 10 分钟后重置</span></div><figcaption><b>悬停提示 · ${theme === 't-light' ? '浅色' : '深色'}</b>500ms 延迟；卡片打开时不显示</figcaption></figure>`;
+  $('m-en').innerHTML =
+    crop({ theme: 't-light', free: 250, d: dock(blk('ring', E5, { labels: TL_EN }) + blk('ring', EW, { labels: TL_EN }) ), cap: 'English · Ring', sub: '"Resets in" 约 43px', hatch: false }) +
+    crop({ theme: 't-dark', free: 280, d: dock(blk('coffee', E5, { labels: TL_EN }) + blk('coffee', EW, { labels: TL_EN, mode: 1 })), cap: 'English · Coffee', sub: 'Refill in / Refill at', hatch: false }) +
+    crop({ theme: 't-light', free: 250, d: dock(blk('ring', W5) + blk('ring', WW, { focus: true })), cap: '键盘焦点', sub: '↓ 移到每周块', hatch: false }) +
+    tipCrop('t-light') + tipCrop('t-dark') +
+    `<figure class="wide"><div class="t-light" style="padding:16px;border-radius:14px;background:var(--win);border:1px solid var(--hair)"><div class="card">${enCard}</div></div><figcaption><b>English · 额度页</b>260px 宽下不换行</figcaption></figure>`;
+
+  // ───────────────────────── 8 · 演示页首屏 ─────────────────────────
+  const miniWin = (after) => `<div class="cx t-light" style="width:250px;height:420px;box-shadow:none"><div class="cx-rail" style="width:52px"><div class="lights"><i></i><i></i><i></i></div>${nav(NAV.slice(0, 8))}<div class="spacer${after ? '' : ' hatch'}"></div>${after ? dock(blk('ring', W5, { tier: 'S' }) + blk('ring', WW, { tier: 'S' }), { s: true }) : ''}${BOTTOM}</div><div class="cx-main"><div class="bar" style="width:70%"></div><div class="bar" style="width:50%"></div><div class="bubble" style="width:60%"></div><div class="composer" style="height:46px"></div></div></div>`;
+  $('m-demo').innerHTML = `<div class="demo">
+    <div class="bar0"><b>{{NAME}}</b><span style="color:#7a8087">Codex 侧栏额度看板</span><span class="sp"></span><span class="pill"><span class="on">中文</span><span>EN</span></span><span class="pill"><span class="on">浅色</span><span>深色</span></span><span>GitHub ↗</span></div>
+    <div class="hero"><div><h1>把 Codex 侧栏的空白，<br>变成额度看板</h1>
+      <p>5 小时与每周额度、重置倒计时、今日 Token——就放在你本来就会看的地方。<br>不弹窗、不逐秒跳动，数据只在本机处理。</p>
+      <div class="cta"><span class="btn pri">复制安装指令（交给 AI 助手）</span><span class="btn">查看源码</span></div>
+      <div class="fine">非官方工具，与 OpenAI 无关 · macOS · 需要 Node.js 22+</div></div>
+      <div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:10px">
+        <span class="pill" style="background:#fff"><span>安装前</span><span class="on">安装后</span></span>
+        <div style="display:flex;gap:16px;align-items:flex-end">${miniWin(false)}${miniWin(true)}</div>
+        <span style="font-size:11px;color:#7a8087">左：原生空白（首次进入自动播放一次过渡）· 右：运行真实组件代码</span><span class="badge">模拟数据</span></div></div>
+    <div class="ctrl"><span class="grp">场景 <span class="chipx on">正常</span><span class="chipx">告急</span><span class="chipx">已用完</span><span class="chipx">重置中</span><span class="chipx">同步失败</span><span class="chipx">数据过期</span><span class="chipx">只有每周</span></span>
+      <span class="grp">样式 <span class="chipx on">圆环</span><span class="chipx">沙漏</span><span class="chipx">咖啡</span><span class="chipx">电池</span></span>
+      <span class="grp">侧栏 <span class="chipx on">图标栏 52px</span><span class="chipx">展开 260px</span></span>
+      <span class="grp">窗口高度 <input type="range" min="480" max="900" value="720" aria-label="窗口高度"> 720px · S 档</span></div>
+    <div class="note3"><div><b>一眼可读</b>剩余百分比是第一信息，倒计时第二；颜色只表达"是否需要注意"。</div><div><b>不打扰</b>没有弹窗和通知，侧栏按分钟更新；告急只换色并轻微脉冲一次。</div><div><b>只在本机</b>不上传任何数据，不读取凭证；用量统计读的是本机已有的会话日志。</div></div></div>`;
+
+  // ───────────────────────── 9 · 启动器图标 ─────────────────────────
+  const appIcon = (s, badge = true) => {
+    const b = s >= 64 ? .38 : s >= 32 ? .3 : 0;
+    const bd = badge && b ? `<span class="bdg" style="--s:${s}px;width:${s * b}px;height:${s * b}px;left:${s * .78 - s * b / 2}px;top:${s * .78 - s * b / 2}px">${s >= 64 ? `<svg viewBox="0 0 36 36" width="${s * b * .66}" height="${s * b * .66}"><circle cx="18" cy="18" r="13" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="5"/><circle cx="18" cy="18" r="13" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="81.7" stroke-dashoffset="20.4" transform="rotate(-90 18 18)"/></svg>` : ''}</span>` : '';
+    return `<span class="appicon" style="width:${s}px;height:${s}px"><span class="g" style="font-size:${s * .3}px">&lt;/&gt;</span>${bd}</span>`;
+  };
+  $('m-launcher').innerHTML =
+    [128, 64, 32, 16].map((s) => `<figure>${appIcon(s)}<figcaption><b>${s}px</b>${s >= 64 ? '角标 38% · 3/4 圆环' : s >= 32 ? '只保留圆点' : '不画角标'}</figcaption></figure>`).join('') +
+    `<figure><span style="display:flex;gap:14px;align-items:flex-end">${appIcon(64, false)}${appIcon(64)}</span><figcaption><b>原应用 · 启动器</b>并排时可一眼区分</figcaption></figure>` +
+    `<figure class="wide"><div style="padding:46px 20px 10px"><div class="dockbar"><span class="gen"></span><span class="gen"></span>${appIcon(48)}<span class="gen"></span><span class="lab">Codex · {{NAME}}</span></div></div><figcaption><b>程序坞悬停</b>显示名区分</figcaption></figure>` +
+    `<figure class="wide"><div class="spot"><div class="q">codex</div><div class="r on">${appIcon(24)}<span>Codex · {{NAME}}</span><small>应用程序</small></div><div class="r">${appIcon(24, false)}<span>Codex</span><small>应用程序</small></div></div><figcaption><b>Spotlight</b>同名问题消失；带角标的排在常用位置</figcaption></figure>`;
+})();
+</script>
+</body>
+</html>

@@ -4,17 +4,21 @@
     "Codex"
   ],
   "launcherName": null,
+  "locale": "auto",
   "style": "ring",
   "timeDisplay": "countdown",
-  "debugPort": 9222,
+  "debugPort": "auto",
+  "updateCheck": "off",
   "codexBin": null,
-  "sessionsDir": "~/.codex/sessions",
+  "sessionsDir": null,
   "pollFocusedSec": 60,
   "pollBackgroundSec": 300,
   "staleAfterSec": 600,
   "busy": {
     "recentWriteSec": 30,
-    "pollSec": 5
+    "pollSec": 5,
+    "maxWaitMin": 30,
+    "ignoreCommands": []
   },
   "mount": {
     "anchorSelectors": [
@@ -33,5 +37,13 @@
   "thresholds": {
     "warnRemainingPercent": 25,
     "dangerRemainingPercent": 10
+  },
+  "insights": {
+    "enabled": true,
+    "maxFiles": 500,
+    "maxBytes": 67108864,
+    "maxFileBytes": 4194304,
+    "minRefreshMs": 30000,
+    "pricing": {}
   }
 }

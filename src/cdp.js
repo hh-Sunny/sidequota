@@ -1,33 +1,38 @@
-// 极简 CDP 客户端：使用 Node 22 内置 WebSocket，无第三方依赖
+// Minimal CDP client on Node's built-in WebSocket (no third-party dependencies).
+import { PAGE_GLOBAL, BINDING_REFRESH, BINDING_INSIGHTS } from './paths.js';
+import { LEGACY_PAGE_CLEANUP } from './legacy.js';
+import { MARK, withOnce } from './log.js';
+
+export const SEND_TIMEOUT_MS = 5000;
 
 function validatePort(port) {
   if ((typeof port !== 'number' && (typeof port !== 'string' || !/^\d+$/.test(port))) ||
       !Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535) {
-    throw new Error('无效调试端口');
+    throw new Error('invalid debug port');
   }
   return Number(port);
 }
 
 function validateEndpoint(url, port) {
-  // 仅允许字面量回环地址；不解析 localhost，避免依赖 DNS 或接受 IPv4 别名。
+  // Literal loopback addresses only; never resolve "localhost" (no DNS, no IPv4 aliases).
   const authority = typeof url === 'string' && url.match(/^ws:\/\/(127\.0\.0\.1|\[::1\]):(\d+)(?:\/|$)/);
-  if (!authority || Number(authority[2]) !== validatePort(port)) throw new Error('不可信的 CDP 地址');
+  if (!authority || Number(authority[2]) !== validatePort(port)) throw new Error('untrusted CDP endpoint');
   const endpoint = new URL(url);
   if (endpoint.protocol !== 'ws:' || endpoint.username || endpoint.password ||
-      !['127.0.0.1', '[::1]'].includes(endpoint.hostname)) throw new Error('不可信的 CDP 地址');
+      !['127.0.0.1', '[::1]'].includes(endpoint.hostname)) throw new Error('untrusted CDP endpoint');
 }
 
 export async function listTargets(port) {
   const res = await fetch(`http://127.0.0.1:${validatePort(port)}/json/list`, {
     redirect: 'error', signal: AbortSignal.timeout(1500),
   });
-  if (!res.ok) throw new Error(`调试端口返回 ${res.status}`);
+  if (!res.ok) throw new Error(`debug port answered ${res.status}`);
   const targets = await res.json();
   if (!Array.isArray(targets) || !targets.every((target) => target && typeof target === 'object' &&
       typeof target.id === 'string' && target.id.length > 0 && typeof target.type === 'string' &&
       typeof target.url === 'string' &&
       (target.webSocketDebuggerUrl === undefined || typeof target.webSocketDebuggerUrl === 'string'))) {
-    throw new Error('无效 CDP 窗口列表');
+    throw new Error('invalid CDP target list');
   }
   return targets;
 }
@@ -53,9 +58,22 @@ export function pickMainTargets(targets, filter) {
   );
 }
 
-class CdpSession {
-  constructor(ws) {
+// Is the debugger on this port Codex? (An unrelated browser or Electron app may own it.)
+// Returns { open, codex, targets } and never throws.
+export async function probeDebugPort(port, filter, { list = listTargets, open = isPortOpen } = {}) {
+  if (!(await open(port))) return { open: false, codex: false, targets: [] };
+  try {
+    const targets = await list(port);
+    return { open: true, codex: targets.some((t) => t.type === 'page' && String(t.url).startsWith(filter.urlPrefix)), targets };
+  } catch {
+    return { open: true, codex: false, targets: [] };
+  }
+}
+
+export class CdpSession {
+  constructor(ws, { timeoutMs = SEND_TIMEOUT_MS } = {}) {
     this.ws = ws;
+    this.timeoutMs = timeoutMs;
     this.nextId = 1;
     this.pending = new Map();
     this.listeners = new Map();
@@ -64,36 +82,45 @@ class CdpSession {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
+        const { resolve, reject, timer } = this.pending.get(msg.id);
+        clearTimeout(timer);
         this.pending.delete(msg.id);
         msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
       } else if (msg.method) {
-        (this.listeners.get(msg.method) || []).forEach((fn) => fn(msg.params));
+        (this.listeners.get(msg.method) || []).forEach((fn) => { try { fn(msg.params || {}); } catch {} });
       }
     });
     ws.addEventListener('close', () => {
+      if (this.closed) return;
       this.closed = true;
-      for (const { reject } of this.pending.values()) reject(new Error('CDP 连接已关闭'));
+      for (const { reject, timer } of this.pending.values()) { clearTimeout(timer); reject(new Error('CDP connection closed')); }
       this.pending.clear();
-      (this.listeners.get('close') || []).forEach((fn) => fn());
+      (this.listeners.get('close') || []).forEach((fn) => { try { fn(); } catch {} });
     });
   }
 
-  static connect(url, port) {
+  static connect(url, port, options) {
     validateEndpoint(url, port);
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
-      ws.addEventListener('open', () => resolve(new CdpSession(ws)), { once: true });
-      ws.addEventListener('error', () => reject(new Error(`无法连接 ${url}`)), { once: true });
+      const timer = setTimeout(() => { try { ws.close(); } catch {} reject(new Error(`connection to ${url} timed out`)); }, SEND_TIMEOUT_MS);
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve(new CdpSession(ws, options)); }, { once: true });
+      ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error(`cannot connect to ${url}`)); }, { once: true });
     });
   }
 
-  send(method, params = {}) {
-    if (this.closed) return Promise.reject(new Error('CDP 连接已关闭'));
+  // Every call has a timeout: a paused or frozen renderer must not pile up promises.
+  send(method, params = {}, timeoutMs = this.timeoutMs) {
+    if (this.closed) return Promise.reject(new Error('CDP connection closed'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      // Not unref'd: the timer is what guarantees a pending call settles, so it must keep the
+      // process alive until then (it is cleared on the reply or when the connection closes).
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`${method} timed out`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      try { this.ws.send(JSON.stringify({ id, method, params })); } catch (e) { clearTimeout(timer); this.pending.delete(id); reject(e); }
     });
   }
 
@@ -102,10 +129,10 @@ class CdpSession {
     this.listeners.get(event).push(fn);
   }
 
-  async evaluate(expression) {
-    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
-    return r.result?.value;
+  async evaluate(expression, timeoutMs) {
+    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, timeoutMs);
+    if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r?.result?.value;
   }
 
   close() {
@@ -113,16 +140,41 @@ class CdpSession {
   }
 }
 
-// 管理所有主窗口：注入组件脚本、推送数据、窗口重载后自动补注入
+const call = (method, arg = '') => `window.${PAGE_GLOBAL} && window.${PAGE_GLOBAL}.${method}(${arg})`;
+
+// Tracks which execution contexts belong to the main frame's default world, so bindings
+// called from iframes or isolated worlds can be ignored. Unknown contexts stay allowed
+// (best effort: the binding only ever means "please refresh" and is throttled).
+class ContextFilter {
+  constructor() { this.mainFrameId = null; this.contexts = new Map(); }
+  created(ctx) {
+    if (!ctx || typeof ctx.id !== 'number') return;
+    const aux = ctx.auxData || {};
+    this.contexts.set(ctx.id, { isDefault: aux.isDefault === true, frameId: aux.frameId ?? null });
+  }
+  destroyed(id) { this.contexts.delete(id); }
+  cleared() { this.contexts.clear(); }
+  allows(id) {
+    if (typeof id !== 'number' || !this.contexts.has(id)) return true;
+    const c = this.contexts.get(id);
+    if (!c.isDefault) return false;
+    return !this.mainFrameId || !c.frameId || c.frameId === this.mainFrameId;
+  }
+}
+
+// Manages all main windows: inject the widget, push data, re-inject after reloads.
 export class Injector {
-  constructor({ port, filter, widgetSource, getPayload, log, onRefresh }) {
+  constructor({ port, filter, widgetSource, getPayload, log, onRefresh, onInsights, connect }) {
     this.port = port;
     this.filter = filter;
     this.widgetSource = widgetSource;
     this.getPayload = getPayload;
-    this.log = log;
+    this.log = withOnce(log || (() => {}));
     this.onRefresh = onRefresh || (() => {});
+    this.onInsights = onInsights || (() => {});
+    this.connect = connect || ((url, port) => CdpSession.connect(url, port));
     this.sessions = new Map(); // targetId -> CdpSession
+    this.connecting = new Set();
   }
 
   async scan() {
@@ -132,59 +184,100 @@ export class Injector {
     } catch {
       return 0;
     }
-    for (const t of targets) {
-      if (this.sessions.has(t.id)) continue;
-      try {
-        const s = await CdpSession.connect(t.webSocketDebuggerUrl, this.port);
-        this.sessions.set(t.id, s);
-        s.on('close', () => this.sessions.delete(t.id));
-        s.on('Page.loadEventFired', () => this.#pushTo(s).catch(() => {}));
-        // 组件里的"刷新"按钮通过这个绑定通知本程序
-        s.on('Runtime.bindingCalled', (p) => { if (p.name === '__codexUsageRefresh') this.onRefresh(); });
-        await s.send('Runtime.enable');
-        await s.send('Runtime.addBinding', { name: '__codexUsageRefresh' });
-        await s.send('Page.enable');
-        await s.send('Page.addScriptToEvaluateOnNewDocument', { source: this.widgetSource });
-        await s.evaluate(this.widgetSource);
-        await this.#pushTo(s);
-        this.log(`已注入窗口：${t.title || t.url}`);
-      } catch (e) {
-        this.log(`注入失败（${t.title || t.id}）：${e.message}`);
-      }
-    }
+    await Promise.all(targets.map((t) => this.#attach(t)));
     return this.sessions.size;
+  }
+
+  async #attach(t) {
+    // One session per target, even if two scans overlap.
+    if (this.sessions.has(t.id) || this.connecting.has(t.id)) return;
+    this.connecting.add(t.id);
+    let s = null;
+    try {
+      s = await this.connect(t.webSocketDebuggerUrl, this.port);
+      const contexts = new ContextFilter();
+      s.on('close', () => { if (this.sessions.get(t.id) === s) this.sessions.delete(t.id); });
+      s.on('Page.loadEventFired', () => this.#pushTo(s).catch(() => {}));
+      s.on('Runtime.executionContextCreated', (p) => contexts.created(p.context));
+      s.on('Runtime.executionContextDestroyed', (p) => contexts.destroyed(p.executionContextId));
+      s.on('Runtime.executionContextsCleared', () => contexts.cleared());
+      // The widget's buttons call these bindings. The payload is never read: a call only
+      // means "please refresh", and calls from other frames / worlds are ignored.
+      s.on('Runtime.bindingCalled', (p) => {
+        if (!contexts.allows(p.executionContextId)) return;
+        if (p.name === BINDING_REFRESH) this.onRefresh();
+        else if (p.name === BINDING_INSIGHTS) this.onInsights();
+      });
+      try { contexts.mainFrameId = (await s.send('Page.getFrameTree'))?.frameTree?.frame?.id || null; } catch {}
+      await s.send('Runtime.enable');
+      await s.send('Runtime.addBinding', { name: BINDING_REFRESH });
+      await s.send('Runtime.addBinding', { name: BINDING_INSIGHTS });
+      await s.send('Page.enable');
+      await s.send('Page.addScriptToEvaluateOnNewDocument', { source: this.widgetSource });
+      // Migration: an older widget must be gone before ours mounts (only one widget at a time).
+      try { await s.evaluate(LEGACY_PAGE_CLEANUP); } catch {}
+      await s.evaluate(this.widgetSource);
+      await this.#pushTo(s);
+      this.sessions.set(t.id, s);
+      this.log.recover(`inject:${t.id}`);
+      // Target id only: window titles may contain conversation names.
+      this.log(`${MARK.injected} target=${t.id}`);
+    } catch (e) {
+      this.log.once(`inject:${t.id}`, `${MARK.injectFailed} target=${t.id}: ${e.message}`);
+      if (s) s.close();
+    } finally {
+      this.connecting.delete(t.id);
+    }
   }
 
   async #pushTo(s) {
     const payload = JSON.stringify(this.getPayload());
-    await s.evaluate(`window.__codexUsageCountdown && window.__codexUsageCountdown.update(${payload})`);
+    await s.evaluate(call('update', payload));
   }
 
   async pushAll() {
     await Promise.all([...this.sessions.values()].map((s) => this.#pushTo(s).catch(() => {})));
   }
 
-  // 返回挂载状态，供 doctor 和日志使用
+  // Mount status per window, for doctor and logs.
   async status() {
-    const out = [];
-    for (const s of this.sessions.values()) {
-      try { out.push(await s.evaluate('window.__codexUsageCountdown ? window.__codexUsageCountdown.status() : null')); } catch {}
-    }
-    return out;
+    const results = await Promise.all([...this.sessions.values()].map((s) =>
+      s.evaluate(`window.${PAGE_GLOBAL} ? window.${PAGE_GLOBAL}.status() : null`, 2000).catch(() => undefined)));
+    return results.filter((r) => r !== undefined);
   }
 
   async anyFocused() {
-    for (const s of this.sessions.values()) {
-      try { if (await s.evaluate('document.hasFocus()')) return true; } catch {}
-    }
-    return false;
+    const results = await Promise.all([...this.sessions.values()].map((s) => s.evaluate('document.hasFocus()', 2000).catch(() => false)));
+    return results.some(Boolean);
   }
 
   async removeAll() {
-    for (const s of this.sessions.values()) {
-      try { await s.evaluate('window.__codexUsageCountdown && window.__codexUsageCountdown.destroy()'); } catch {}
+    await Promise.all([...this.sessions.values()].map(async (s) => {
+      try { await s.evaluate(call('destroy'), 2000); } catch {}
       s.close();
-    }
+    }));
     this.sessions.clear();
   }
 }
+
+// One-off evaluation in every main window (doctor, uninstall). Returns per-window results.
+export async function evaluateInMainWindows(port, filter, expression, { connect = (u, p) => CdpSession.connect(u, p) } = {}) {
+  let targets;
+  try { targets = pickMainTargets(await listTargets(port), filter); } catch { return null; }
+  const out = [];
+  for (const t of targets) {
+    let s;
+    try {
+      s = await connect(t.webSocketDebuggerUrl, port);
+      out.push({ id: t.id, value: await s.evaluate(expression, 3000) });
+    } catch (e) {
+      out.push({ id: t.id, error: e.message });
+    } finally {
+      s?.close();
+    }
+  }
+  return out;
+}
+
+export const STATUS_EXPRESSION = `window.${PAGE_GLOBAL} ? window.${PAGE_GLOBAL}.status() : null`;
+export const DESTROY_EXPRESSION = `(() => { try { ${call('destroy')}; } catch (e) {} })()`;
