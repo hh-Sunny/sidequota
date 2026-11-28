@@ -4,7 +4,7 @@ All notable changes to SideQuota are recorded here. The format follows [Keep a C
 
 本文件记录 SideQuota 的所有重要变更。格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。每条均为中英对照。预发布版本（`1.0.0-rc.N`）的内容写在对应正式版本的条目下。
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-11-28
 
 The first release under the name SideQuota. It continues chatgpt-usage-visualizer 0.6.0 and includes everything from the unreleased 0.7.x development builds.
 以 SideQuota 为名发布的第一个版本，承接 chatgpt-usage-visualizer 0.6.0，并包含未发布的 0.7.x 开发版的全部内容。
