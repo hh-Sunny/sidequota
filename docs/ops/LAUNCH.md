@@ -31,9 +31,9 @@
 
 - [x] 登录 npmjs.com，开启双重验证，模式选 "Authorization and writes"（`npm profile enable-2fa auth-and-writes`）。2026-11-28 已开启；npm 现在不允许未开 2FA 的账号发布（报 403）。
 - [x] 本机确认登录的是正确账号：`npm whoami --registry https://registry.npmjs.org/`。
-- [ ] 包发布后，在包的 Settings → Publishing access 选择 "Require two-factor authentication and disallow tokens"。
+- [x] 包发布后，在包的 Settings → Publishing access 选择 "Require two-factor authentication and disallow tokens"（2026-11-28 已设置；只禁用令牌，不影响 Trusted Publisher）。
 - [x] **CI 自动发布已加入 `release.yml`（2026-11-28）**：推送 `v*` tag 后，依次做版本检查、测试、仓库检查、打包，然后用 npm Trusted Publishing（OIDC，不保存任何 npm 令牌）执行 `npm publish <tgz> --provenance --access public`（rc 版本发到 `next` 标签），发布成功后再创建 GitHub Release（附同一个 tgz 和 SHA-256）。发布失败就不会创建 Release。provenance 要求仓库公开，所以**必须先公开仓库再推 tag**。
-- [ ] **npm 端配置 Trusted Publisher**（推 tag 之前完成）：打开 https://www.npmjs.com/package/sidequota → Settings → Trusted Publisher → GitHub Actions，填 owner `hh-Sunny`、repository `sidequota`、workflow filename `release.yml`（environment 留空；大小写必须一致，保存后不能修改），Allowed actions **勾选 "Allow npm publish"**（`release.yml` 用的是 `npm publish`；2026-09 之后新建的配置默认只允许 `npm stage publish`，不勾会发布失败），"Allow npm dist-tag" 不用勾，保存。
+- [x] **npm 端配置 Trusted Publisher**（2026-11-28 已配置，1.0.0 由它发布；推 tag 之前完成）：打开 https://www.npmjs.com/package/sidequota → Settings → Trusted Publisher → GitHub Actions，填 owner `hh-Sunny`、repository `sidequota`、workflow filename `release.yml`（environment 留空；大小写必须一致，保存后不能修改），Allowed actions **勾选 "Allow npm publish"**（`release.yml` 用的是 `npm publish`；2026-09 之后新建的配置默认只允许 `npm stage publish`，不勾会发布失败），"Allow npm dist-tag" 不用勾，保存。
 
 ## 2. GitHub 仓库（私有期间即可完成）
 
@@ -49,7 +49,7 @@
 
 ## 3. 公开前的最后检查
 
-- [ ] `npm run check` 和 `HOME="$(mktemp -d)" npm test` 全部通过。
+- [x] `npm run check` 和 `HOME="$(mktemp -d)" npm test` 全部通过（2026-11-28 在合并后的 `main` 上：418 项测试全部通过）。
 - [x] 扫描**完整 git 历史**里的敏感词和绝对路径（只输出命中次数，不回显内容；结果应为 0）：
 
   ```bash
@@ -78,7 +78,7 @@
   - Description：`Your Codex limits, right in the sidebar's empty space. 5-hour and weekly limits, reset countdowns and today's tokens, inside Codex on macOS. Unofficial · local-only · zero dependencies.`
   - Website：`https://hh-sunny.github.io/sidequota/demo/`
   - Topics：`codex`、`openai-codex`、`macos`、`usage-limits`、`rate-limit`、`quota`、`sidebar`、`developer-tools`、`chrome-devtools-protocol`、`electron`、`vibe-coding`
-- [ ] **社交预览图**：Settings → General → Social preview，上传 1280×640 的 PNG。可以用 `docs/images/sidebar-en-light.png` 加标题文字和"Unofficial · macOS"字样制作；**不能出现 OpenAI 标志**，也不要用仿官方的配色或徽章。
+- [x] **社交预览图**（2026-11-28 已上传）：Settings → General → Social preview，上传 1280×640 的 PNG。可以用 `docs/images/sidebar-en-light.png` 加标题文字和"Unofficial · macOS"字样制作；**不能出现 OpenAI 标志**，也不要用仿官方的配色或徽章。
 - [x] **GitHub Pages**（2026-11-28 已开启）：Settings → Pages → Build and deployment → Deploy from a branch → `main` / `/ (root)`（仓库根目录已有 `.nojekyll`）。上线后打开 `https://hh-sunny.github.io/sidequota/demo/`，确认组件能加载（演示页从 `../src/` 加载真实组件代码），中英切换和深浅色正常。私有仓库开 Pages 需要付费方案，所以放在公开之后做。
 
 ## 5. 发布 v1.0.0
@@ -93,15 +93,15 @@
   node scripts/check-version.js --notes
   ```
 
-- [ ] 推送 tag，触发 `release.yml`（测试、检查、打包、发布 npm、创建 Release）：
+- [x] 推送 tag，触发 `release.yml`（测试、检查、打包、发布 npm、创建 Release）。2026-11-28 已推送 `v1.0.0`（指向 PR #1 的合并提交）：
 
   ```bash
   git tag v1.0.0
   git push origin v1.0.0
   ```
 
-- [ ] 在 Actions 页面看 `release` 任务全部通过。失败时 Release 不会创建；修好后删除 tag 再推：`git push origin :refs/tags/v1.0.0 && git tag -d v1.0.0`。npm 不允许重复发布同一个版本号，所以如果失败发生在 `npm publish` 之后，改为发布 `1.0.1`。
-- [ ] 验证：
+- [x] 在 Actions 页面看 `release` 任务全部通过（2026-11-28 全部通过；`npm publish` 之后 npm 提示"正在处理"，约 2 分钟后 `latest` 才变成新版本）。失败时 Release 不会创建；修好后删除 tag 再推：`git push origin :refs/tags/v1.0.0 && git tag -d v1.0.0`。npm 不允许重复发布同一个版本号，所以如果失败发生在 `npm publish` 之后，改为发布 `1.0.1`。
+- [x] 验证（2026-11-28 全部符合：`latest` 为 1.0.0，带 SLSA provenance；Release 附件校验通过，且与 npm 上的 tgz 完全相同（`cmp` 无差异）；`npx -y sidequota@latest version` 输出 1.0.0）：
 
   ```bash
   npm view sidequota dist-tags            # latest 应为 1.0.0
